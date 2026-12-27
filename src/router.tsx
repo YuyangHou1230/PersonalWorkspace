@@ -1,6 +1,7 @@
 import { createHashRouter, Navigate } from 'react-router-dom';
 import { AppShell } from '@/components/AppShell';
 import { CapturePage } from '@/features/capture/CapturePage';
+import { ConnectServerPage } from '@/features/connect/ConnectServerPage';
 import { HomePage } from '@/features/home/HomePage';
 import { NotesPage } from '@/features/notes/NotesPage';
 import { OnboardingPage } from '@/features/onboarding/OnboardingPage';
@@ -14,6 +15,7 @@ import { UnlockPage } from '@/features/unlock/UnlockPage';
 import { VaultPage } from '@/features/vault/VaultPage';
 
 export const router = createHashRouter([
+  { path: '/connect-server', element: <ConnectServerPage /> },
   { path: '/onboarding', element: <OnboardingPage /> },
   { path: '/unlock', element: <UnlockPage /> },
   { path: '/capture', element: <CapturePage /> },

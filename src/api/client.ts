@@ -1,4 +1,4 @@
-import { isTauriRuntime } from './events';
+import { isCapacitorRuntime, isTauriRuntime } from './events';
 import { getSavedServerUrl, httpClient } from './httpClient';
 import { mockClient } from './mockClient';
 import { tauriClient } from './tauriClient';
@@ -8,6 +8,7 @@ export type ApiMode = 'mock' | 'tauri' | 'http';
 
 function resolveApiMode(): ApiMode {
   if (import.meta.env.VITE_API_MOCK === '1') return 'mock';
+  if (isCapacitorRuntime()) return 'http';
   const explicitServerUrl = getSavedServerUrl();
   if (explicitServerUrl) return 'http';
   if (isTauriRuntime()) return 'tauri';
@@ -15,6 +16,10 @@ function resolveApiMode(): ApiMode {
     return 'mock';
   }
   return 'http';
+}
+
+export function needsServerSetup(): boolean {
+  return isCapacitorRuntime() && !getSavedServerUrl();
 }
 
 export const apiMode: ApiMode = resolveApiMode();

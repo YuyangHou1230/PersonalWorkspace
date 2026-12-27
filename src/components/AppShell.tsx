@@ -18,9 +18,10 @@ import {
 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { Navigate, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
-import { api, errorMessage } from '@/api/client';
+import { api, apiMode, errorMessage, getServerUrl, needsServerSetup } from '@/api/client';
 import { AiSidebar } from '@/features/ai/AiSidebar';
 import { SearchBox } from '@/features/search/SearchBox';
+import { NativeMobileBridge } from '@/features/shell/NativeMobileBridge';
 import { VaultEventBridge } from '@/features/shell/VaultEventBridge';
 import { queryKeys } from '@/hooks/queryKeys';
 import { t } from '@/i18n';
@@ -169,6 +170,50 @@ export function AppShell() {
     return () => window.clearTimeout(timer);
   }, [agentActivity]);
 
+  if (needsServerSetup()) {
+    return <Navigate to="/connect-server" replace />;
+  }
+
+  if (apiMode === 'http' && appStatusQuery.isError && !appStatusQuery.data) {
+    return (
+      <div
+        style={{
+          minHeight: '100dvh',
+          display: 'flex',
+          padding: 20,
+          background: 'var(--ambient-glow), var(--bg)',
+        }}
+      >
+        <div
+          className="card"
+          style={{
+            width: 'min(440px, 100%)',
+            padding: '28px 24px',
+            margin: 'auto',
+            textAlign: 'center',
+          }}
+        >
+          <div className="stack" style={{ gap: 12, alignItems: 'center' }}>
+            <div className="strong" style={{ fontSize: 16 }}>
+              {t('connectServer.unreachableTitle')}
+            </div>
+            <div className="small muted" style={{ lineHeight: 1.55 }}>
+              {t('connectServer.unreachableDesc', { url: getServerUrl() })}
+            </div>
+            <div className="row" style={{ gap: 8, marginTop: 6, flexWrap: 'wrap', justifyContent: 'center' }}>
+              <button type="button" className="btn" onClick={() => void appStatusQuery.refetch()}>
+                {t('common.retry')}
+              </button>
+              <button type="button" className="btn btn-primary" onClick={() => navigate('/connect-server')}>
+                {t('connectServer.changeServer')}
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
   if (appStatusQuery.data && !appStatusQuery.data.workspaceExists) {
     return <Navigate to="/onboarding" replace />;
   }
@@ -232,6 +277,7 @@ export function AppShell() {
   return (
     <div className={styles.shell}>
       <VaultEventBridge />
+      <NativeMobileBridge />
       <aside className={`${styles.sidebar} ${collapsed ? styles.sidebarCollapsed : ''}`} aria-label={t('nav.mainNav')}>
         <div className={styles.brand}>
           <span className={styles.brandMark} aria-hidden="true">

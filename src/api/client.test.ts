@@ -7,8 +7,24 @@ vi.mock('@tauri-apps/api/core', () => ({ invoke: invokeMock }));
 describe('API client runtime selection (R14)', () => {
   afterEach(() => {
     delete (window as unknown as { __TAURI_INTERNALS__?: unknown }).__TAURI_INTERNALS__;
+    delete (window as unknown as { Capacitor?: unknown }).Capacitor;
     window.localStorage.removeItem('pw.serverUrl');
     vi.resetModules();
+  });
+
+  it('uses httpClient and requests server setup in Capacitor native runtime when no URL is saved', async () => {
+    vi.resetModules();
+    (window as unknown as { Capacitor?: unknown }).Capacitor = { isNativePlatform: () => true };
+    const [{ api, apiMode, needsServerSetup }, { httpClient }] = await Promise.all([
+      import('./client'),
+      import('./httpClient'),
+    ]);
+    expect(apiMode).toBe('http');
+    expect(api).toBe(httpClient);
+    expect(needsServerSetup()).toBe(true);
+
+    window.localStorage.setItem('pw.serverUrl', 'http://10.1.1.20:3180');
+    expect(needsServerSetup()).toBe(false);
   });
 
   it('uses mockClient in unit tests by default (no Tauri runtime, no server URL)', async () => {

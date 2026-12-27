@@ -1071,6 +1071,18 @@ const zhCN: Record<string, string> = {
   'settings.general.serverSaveReload': '保存并重新加载',
   'settings.general.serverReset': '恢复默认地址',
 
+  // Connect server first-launch page (Android / remote clients)
+  'connectServer.title': '连接个人工作台服务端',
+  'connectServer.subtitle': '输入你自建的 PersonalWorkspace 服务端地址，电脑端与手机端数据即可实时同步。',
+  'connectServer.urlPlaceholder': '例如 http://192.168.1.10:3180 或 https://pw.example.com',
+  'connectServer.urlHint': '局域网使用请确保手机与电脑/NAS 在同一 Wi-Fi；公网访问建议使用 HTTPS + 访问令牌。',
+  'connectServer.urlRequired': '请先填写服务端地址。',
+  'connectServer.connectBtn': '连接并进入工作台',
+  'connectServer.connecting': '正在连接…',
+  'connectServer.unreachableTitle': '暂时无法连接到服务端',
+  'connectServer.unreachableDesc': '当前配置的服务端地址 {url} 无法连通。请检查服务端是否已启动，或更换服务端地址。',
+  'connectServer.changeServer': '更改服务端地址',
+
   // Vault settings
   'settings.vault.autoLock': '自动锁定时间',
   'settings.vault.autoLockMinutes': '{minutes} 分钟',

@@ -16,6 +16,13 @@ __pycache__/
 # Local server runtime data & secrets
 server/data/
 
+# Android / Capacitor build artifacts
+android/.gradle/
+android/build/
+android/app/build/
+android/local.properties
+android/app/src/main/assets/public/
+
 # OS & editor files
 .DS_Store
 Thumbs.db
