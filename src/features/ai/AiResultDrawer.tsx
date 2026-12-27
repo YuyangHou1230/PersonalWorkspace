@@ -45,17 +45,17 @@ export function AiResultDrawer({ open, result, applying = false, onClose, onAppl
     <aside
       aria-label={t('notes.aiDrawerTitle')}
       style={{
-        width: 370,
+        width: 376,
         flex: 'none',
         borderLeft: '1px solid var(--border)',
-        background: 'var(--surface)',
+        background: 'var(--surface-2)',
         display: 'flex',
         flexDirection: 'column',
         minHeight: 0,
       }}
     >
-      <div className="row" style={{ padding: '10px 12px', borderBottom: '1px solid var(--border)' }}>
-        <Sparkles size={15} aria-hidden="true" />
+      <div className="row" style={{ padding: '12px 14px', borderBottom: '1px solid var(--border)', background: 'var(--surface)' }}>
+        <Sparkles size={15} color="var(--primary)" aria-hidden="true" />
         <div className="strong" style={{ flex: 1 }}>
           {t('notes.aiDrawerTitle')}
         </div>
@@ -63,7 +63,7 @@ export function AiResultDrawer({ open, result, applying = false, onClose, onAppl
           <X size={15} aria-hidden="true" />
         </button>
       </div>
-      <div style={{ flex: 1, overflow: 'auto', padding: 12, display: 'flex', flexDirection: 'column', gap: 10 }}>
+      <div style={{ flex: 1, overflow: 'auto', padding: 14, display: 'flex', flexDirection: 'column', gap: 12 }}>
         {result.summary ? (
           <section className="card card-pad" style={{ padding: 10 }}>
             <div className="field-label" style={{ marginBottom: 6 }}>

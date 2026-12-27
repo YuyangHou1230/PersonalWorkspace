@@ -3,13 +3,11 @@ import { useQuery } from '@tanstack/react-query';
 import {
   AppWindow,
   Globe,
-  LayoutGrid,
-  List as ListIcon,
   Monitor,
+  Plus,
   Puzzle,
   Sparkles,
   Star,
-  Plus,
 } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { useNavigate } from 'react-router-dom';
@@ -28,11 +26,18 @@ const PLATFORMS: Platform[] = ['windows', 'macos', 'linux', 'android', 'ios', 'w
 const STATUSES: SoftwareStatus[] = ['want', 'using', 'deprecated'];
 
 function SoftwareTypeIcon({ type }: { type?: SoftwareType }) {
-  if (type === 'desktop') return <Monitor size={15} aria-hidden="true" />;
-  if (type === 'web') return <Globe size={15} aria-hidden="true" />;
-  if (type === 'extension') return <Puzzle size={15} aria-hidden="true" />;
-  if (type === 'ai') return <Sparkles size={15} aria-hidden="true" />;
-  return <AppWindow size={15} aria-hidden="true" />;
+  if (type === 'desktop') return <Monitor size={18} aria-hidden="true" />;
+  if (type === 'web') return <Globe size={18} aria-hidden="true" />;
+  if (type === 'extension') return <Puzzle size={18} aria-hidden="true" />;
+  if (type === 'ai') return <Sparkles size={18} aria-hidden="true" />;
+  return <AppWindow size={18} aria-hidden="true" />;
+}
+
+function iconBoxClass(type?: SoftwareType): string {
+  if (type === 'web') return `${styles.iconBox} ${styles.iconWeb}`;
+  if (type === 'extension') return `${styles.iconBox} ${styles.iconExtension}`;
+  if (type === 'ai') return `${styles.iconBox} ${styles.iconAi}`;
+  return styles.iconBox;
 }
 
 function statusBadgeClass(status?: SoftwareStatus): string {
@@ -41,9 +46,17 @@ function statusBadgeClass(status?: SoftwareStatus): string {
   return 'badge badge-muted';
 }
 
+function displayHost(website?: string): string | null {
+  if (!website) return null;
+  try {
+    return new URL(website).hostname.replace(/^www\./, '');
+  } catch {
+    return website;
+  }
+}
+
 export function SoftwareListPage() {
   const navigate = useNavigate();
-  const [view, setView] = useState<'table' | 'card'>('table');
   const [statusTab, setStatusTab] = useState<'all' | SoftwareStatus>('all');
   const [typeFilter, setTypeFilter] = useState('all');
   const [platformFilter, setPlatformFilter] = useState('all');
@@ -81,6 +94,13 @@ export function SoftwareListPage() {
       }),
     [all, statusTab, typeFilter, platformFilter, categoryFilter, tagFilter],
   );
+
+  const filtersActive =
+    statusTab !== 'all' ||
+    typeFilter !== 'all' ||
+    platformFilter !== 'all' ||
+    categoryFilter !== 'all' ||
+    tagFilter !== 'all';
 
   useEffect(() => {
     setActiveIndex(0);
@@ -140,236 +160,156 @@ export function SoftwareListPage() {
 
   return (
     <div className="page">
-      <h1 className="sr-only">{t('software.title')}</h1>
-      <div className={styles.pageHead}>
-        <h2 className="page-title" style={{ marginRight: 'auto' }}>
-          {t('software.title')}
-        </h2>
-        <div className={styles.viewToggle} role="group" aria-label={t('software.title')}>
-          <button
-            type="button"
-            className={`${styles.viewBtn} ${view === 'table' ? styles.viewBtnActive : ''}`}
-            aria-pressed={view === 'table'}
-            onClick={() => setView('table')}
-          >
-            <ListIcon size={13} aria-hidden="true" />
-            {t('software.viewTable')}
-          </button>
-          <button
-            type="button"
-            className={`${styles.viewBtn} ${view === 'card' ? styles.viewBtnActive : ''}`}
-            aria-pressed={view === 'card'}
-            onClick={() => setView('card')}
-          >
-            <LayoutGrid size={13} aria-hidden="true" />
-            {t('software.viewCard')}
+      <div className={styles.container}>
+        <h1 className="sr-only">{t('software.title')}</h1>
+        <div className={styles.pageHead}>
+          <h2 className="page-title">{t('software.title')}</h2>
+          {!listQuery.isLoading && !listQuery.error ? (
+            <span className="badge badge-muted">{t('software.count', { count: filtered.length })}</span>
+          ) : null}
+          <div className="spacer" />
+          <button type="button" className="btn btn-primary" onClick={() => navigate('/software/new')}>
+            <Plus size={14} aria-hidden="true" />
+            {t('software.new')}
           </button>
         </div>
-        <button type="button" className="btn btn-primary" onClick={() => navigate('/software/new')}>
-          <Plus size={14} aria-hidden="true" />
-          {t('software.new')}
-        </button>
-      </div>
 
-      <Tabs.Root
-        value={statusTab}
-        onValueChange={(value) => setStatusTab(value as 'all' | SoftwareStatus)}
-        style={{ marginBottom: 10 }}
-      >
-        <Tabs.List className="tabs-list" aria-label={t('software.filterStatus')}>
-          <Tabs.Trigger className="tabs-trigger" value="all">
-            {t('software.tabAll')}
-          </Tabs.Trigger>
-          {STATUSES.map((status) => (
-            <Tabs.Trigger key={status} className="tabs-trigger" value={status}>
-              {t(`software.status.${status}`)}
-            </Tabs.Trigger>
-          ))}
-        </Tabs.List>
-      </Tabs.Root>
+        <div className={styles.toolbarRow}>
+          <Tabs.Root value={statusTab} onValueChange={(value) => setStatusTab(value as 'all' | SoftwareStatus)}>
+            <Tabs.List className="tabs-list" aria-label={t('software.filterStatus')}>
+              <Tabs.Trigger className="tabs-trigger" value="all">
+                {t('software.tabAll')}
+              </Tabs.Trigger>
+              {STATUSES.map((status) => (
+                <Tabs.Trigger key={status} className="tabs-trigger" value={status}>
+                  {t(`software.status.${status}`)}
+                </Tabs.Trigger>
+              ))}
+            </Tabs.List>
+          </Tabs.Root>
 
-      <div className={styles.filterRow} style={{ marginBottom: 12 }}>
-        <SelectField
-          className={styles.filterSelect}
-          value={typeFilter}
-          onChange={setTypeFilter}
-          ariaLabel={t('software.filterType')}
-          options={typeOptions}
-        />
-        <SelectField
-          className={styles.filterSelect}
-          value={platformFilter}
-          onChange={setPlatformFilter}
-          ariaLabel={t('software.filterPlatform')}
-          options={platformOptions}
-        />
-        <SelectField
-          className={styles.filterSelect}
-          value={categoryFilter}
-          onChange={setCategoryFilter}
-          ariaLabel={t('software.filterCategory')}
-          options={categoryOptions}
-        />
-        <SelectField
-          className={styles.filterSelect}
-          value={tagFilter}
-          onChange={setTagFilter}
-          ariaLabel={t('software.filterTag')}
-          options={tagOptions}
-        />
-      </div>
-
-      {listQuery.error ? (
-        <ErrorState error={listQuery.error} onRetry={() => void listQuery.refetch()} />
-      ) : listQuery.isLoading ? (
-        <div className="stack" style={{ gap: 8 }}>
-          {Array.from({ length: 5 }).map((_, index) => (
-            <div key={index} className="skeleton" style={{ height: 44 }} />
-          ))}
+          <div className={styles.filterRow}>
+            <SelectField
+              className={styles.filterSelect}
+              value={typeFilter}
+              onChange={setTypeFilter}
+              ariaLabel={t('software.filterType')}
+              options={typeOptions}
+            />
+            <SelectField
+              className={styles.filterSelect}
+              value={platformFilter}
+              onChange={setPlatformFilter}
+              ariaLabel={t('software.filterPlatform')}
+              options={platformOptions}
+            />
+            <SelectField
+              className={styles.filterSelect}
+              value={categoryFilter}
+              onChange={setCategoryFilter}
+              ariaLabel={t('software.filterCategory')}
+              options={categoryOptions}
+            />
+            <SelectField
+              className={styles.filterSelect}
+              value={tagFilter}
+              onChange={setTagFilter}
+              ariaLabel={t('software.filterTag')}
+              options={tagOptions}
+            />
+            {filtersActive ? (
+              <button type="button" className="btn btn-ghost btn-sm" onClick={clearFilters}>
+                {t('common.clearFilters')}
+              </button>
+            ) : null}
+          </div>
         </div>
-      ) : all.length === 0 ? (
-        <EmptyState
-          icon={<AppWindow size={28} aria-hidden="true" />}
-          title={t('software.empty')}
-          actionLabel={t('software.emptyAction')}
-          onAction={() => navigate('/software/new')}
-        />
-      ) : filtered.length === 0 ? (
-        <EmptyState title={t('software.noResults')} actionLabel={t('common.clearFilters')} onAction={clearFilters} />
-      ) : view === 'table' ? (
-        <div className={styles.tableWrap} role="grid" aria-label={t('software.listAria')}>
-          <table className="table">
-            <thead>
-              <tr>
-                <th>{t('software.colIcon')}</th>
-                <th>{t('software.colName')}</th>
-                <th>{t('software.colType')}</th>
-                <th>{t('software.colPlatforms')}</th>
-                <th>{t('software.colStatus')}</th>
-                <th>{t('software.colRating')}</th>
-                <th>{t('software.colTags')}</th>
-                <th>{t('software.colUpdated')}</th>
-              </tr>
-            </thead>
-            <tbody>
-              {filtered.map((item, index) => (
-                <tr
+
+        {listQuery.error ? (
+          <ErrorState error={listQuery.error} onRetry={() => void listQuery.refetch()} />
+        ) : listQuery.isLoading ? (
+          <div className={styles.cardGrid}>
+            {Array.from({ length: 6 }).map((_, index) => (
+              <div key={index} className="skeleton" style={{ height: 158 }} />
+            ))}
+          </div>
+        ) : all.length === 0 ? (
+          <EmptyState
+            icon={<AppWindow size={28} aria-hidden="true" />}
+            title={t('software.empty')}
+            actionLabel={t('software.emptyAction')}
+            onAction={() => navigate('/software/new')}
+          />
+        ) : filtered.length === 0 ? (
+          <EmptyState title={t('software.noResults')} actionLabel={t('common.clearFilters')} onAction={clearFilters} />
+        ) : (
+          <div className={styles.cardGrid} role="list" aria-label={t('software.listAria')}>
+            {filtered.map((item, index) => {
+              const host = displayHost(item.website);
+              return (
+                <button
                   key={item.id}
+                  type="button"
+                  role="listitem"
                   ref={(element) => {
                     itemRefs.current[index] = element;
                   }}
                   tabIndex={activeIndex === index ? 0 : -1}
-                  className={styles.tableRow}
+                  className={styles.swCard}
                   onFocus={() => setActiveIndex(index)}
                   onKeyDown={(event) => handleItemKeyDown(event, index, item)}
                   onClick={() => navigate(`/software/${item.id}`)}
                 >
-                  <td>
-                    <span className={styles.iconBox}>
+                  <div className={styles.cardTop}>
+                    <span className={iconBoxClass(item.softwareType)}>
                       <SoftwareTypeIcon type={item.softwareType} />
                     </span>
-                  </td>
-                  <td>
-                    <div className="strong">{item.title}</div>
-                    {item.website ? <div className="small faint truncate" style={{ maxWidth: 240 }}>{item.website}</div> : null}
-                  </td>
-                  <td>{item.softwareType ? t(`software.type.${item.softwareType}`) : '—'}</td>
-                  <td>
+                    <div className={styles.cardTitleGroup}>
+                      <span className={`${styles.cardTitle} truncate`}>{item.title}</span>
+                      {host ? <span className={`${styles.cardUrl} truncate`}>{host}</span> : null}
+                    </div>
+                    <span className={statusBadgeClass(item.softwareStatus)}>
+                      {t(`software.status.${item.softwareStatus ?? 'want'}`)}
+                    </span>
+                  </div>
+
+                  {item.snippet ? <div className={styles.cardDesc}>{item.snippet}</div> : null}
+
+                  {(item.platforms?.length ?? 0) > 0 || item.tagNames.length > 0 ? (
                     <div className={styles.platformChips}>
                       {(item.platforms ?? []).map((platform) => (
                         <span key={platform} className="chip">
                           {t(`software.platform.${platform}`)}
                         </span>
                       ))}
-                    </div>
-                  </td>
-                  <td>
-                    <span className={statusBadgeClass(item.softwareStatus)}>
-                      {t(`software.status.${item.softwareStatus ?? 'want'}`)}
-                    </span>
-                  </td>
-                  <td>
-                    {item.rating ? (
-                      <span className="row" style={{ gap: 3 }}>
-                        <Star size={12} fill="var(--warning)" color="var(--warning)" aria-hidden="true" />
-                        {item.rating}
-                      </span>
-                    ) : (
-                      '—'
-                    )}
-                  </td>
-                  <td>
-                    <div className={styles.platformChips}>
                       {item.tagNames.slice(0, 3).map((name) => (
                         <span key={name} className="chip">
                           {name}
                         </span>
                       ))}
                     </div>
-                  </td>
-                  <td className="small muted">{formatRelativeTime(item.updatedAt)}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      ) : (
-        <div className={styles.cardGrid} role="list" aria-label={t('software.listAria')}>
-          {filtered.map((item, index) => (
-            <button
-              key={item.id}
-              type="button"
-              role="listitem"
-              ref={(element) => {
-                itemRefs.current[index] = element;
-              }}
-              tabIndex={activeIndex === index ? 0 : -1}
-              className={styles.swCard}
-              onFocus={() => setActiveIndex(index)}
-              onKeyDown={(event) => handleItemKeyDown(event, index, item)}
-              onClick={() => navigate(`/software/${item.id}`)}
-            >
-              <div className="row" style={{ gap: 8 }}>
-                <span className={styles.iconBox}>
-                  <SoftwareTypeIcon type={item.softwareType} />
-                </span>
-                <span className="strong truncate" style={{ flex: 1 }}>
-                  {item.title}
-                </span>
-                <span className={statusBadgeClass(item.softwareStatus)}>
-                  {t(`software.status.${item.softwareStatus ?? 'want'}`)}
-                </span>
-              </div>
-              {item.snippet ? <div className="small muted">{item.snippet}</div> : null}
-              <div className={styles.platformChips}>
-                {(item.platforms ?? []).map((platform) => (
-                  <span key={platform} className="chip">
-                    {t(`software.platform.${platform}`)}
-                  </span>
-                ))}
-                {item.tagNames.slice(0, 2).map((name) => (
-                  <span key={name} className="chip">
-                    {name}
-                  </span>
-                ))}
-              </div>
-              <div className="row" style={{ justifyContent: 'space-between' }}>
-                <span className="row" style={{ gap: 3 }}>
-                  {item.rating ? (
-                    <>
-                      <Star size={12} fill="var(--warning)" color="var(--warning)" aria-hidden="true" />
-                      <span className="small">{item.rating}</span>
-                    </>
-                  ) : (
-                    <span className="small faint">—</span>
-                  )}
-                </span>
-                <span className="small faint">{formatRelativeTime(item.updatedAt)}</span>
-              </div>
-            </button>
-          ))}
-        </div>
-      )}
+                  ) : null}
+
+                  <div className={styles.cardFooter}>
+                    <span className="row" style={{ gap: 8 }}>
+                      {item.softwareType ? (
+                        <span className="small muted">{t(`software.type.${item.softwareType}`)}</span>
+                      ) : null}
+                      {item.rating ? (
+                        <span className="row" style={{ gap: 3 }}>
+                          <Star size={12} fill="var(--warning)" color="var(--warning)" aria-hidden="true" />
+                          <span className="small strong">{item.rating}</span>
+                        </span>
+                      ) : null}
+                    </span>
+                    <span className="small faint">{formatRelativeTime(item.updatedAt)}</span>
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+        )}
+      </div>
     </div>
   );
 }

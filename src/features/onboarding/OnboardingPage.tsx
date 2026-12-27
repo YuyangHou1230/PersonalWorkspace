@@ -84,12 +84,26 @@ export function OnboardingPage() {
     score >= 3 ? 'var(--success)' : score === 2 ? 'var(--warning)' : 'var(--danger)';
 
   return (
-    <div style={{ height: '100vh', overflow: 'auto', display: 'flex', padding: 24, background: 'var(--bg)' }}>
-      <div className="card" style={{ width: 'min(560px, 100%)', padding: 32, margin: 'auto' }}>
+    <div style={{ height: '100vh', overflow: 'auto', display: 'flex', padding: 28, background: 'var(--ambient-glow), var(--bg)' }}>
+      <div className="card" style={{ width: 'min(560px, 100%)', padding: '34px 36px', margin: 'auto', borderRadius: 'var(--radius-dialog)', boxShadow: 'var(--shadow-md)', borderColor: 'var(--border-strong)' }}>
+        <div className="row" style={{ justifyContent: 'center', gap: 6, marginBottom: 22 }} aria-hidden="true">
+          {[1, 2, 3].map((idx) => (
+            <span
+              key={idx}
+              style={{
+                height: 4,
+                width: step === idx ? 28 : 12,
+                borderRadius: 999,
+                background: step >= idx ? 'var(--primary)' : 'var(--surface-3)',
+                transition: 'width var(--transition-base), background var(--transition-base)',
+              }}
+            />
+          ))}
+        </div>
         {step === 1 ? (
           <div className="stack" style={{ gap: 16, textAlign: 'center', alignItems: 'center' }}>
-            <div style={{ width: 64, height: 64, borderRadius: 16, background: 'var(--primary-soft)', display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--primary)' }}>
-              <ShieldCheck size={34} aria-hidden="true" />
+            <div style={{ width: 64, height: 64, borderRadius: 18, background: 'linear-gradient(135deg, var(--color-primary), #6366f1)', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#ffffff', boxShadow: '0 8px 20px rgba(59, 99, 246, 0.28)' }}>
+              <ShieldCheck size={32} aria-hidden="true" />
             </div>
             <h1 className="page-title">{t('onboarding.step1Title')}</h1>
             <div style={{ fontSize: 15 }}>{t('onboarding.welcomeLine')}</div>

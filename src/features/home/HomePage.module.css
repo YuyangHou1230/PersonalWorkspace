@@ -1,22 +1,97 @@
-.quickRow {
+.container {
+  max-width: 1180px;
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+
+.quickGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(175px, 1fr));
+  gap: 10px;
+}
+
+.quickTile {
   display: flex;
   align-items: center;
-  gap: 8px;
-  flex-wrap: wrap;
+  gap: 11px;
+  padding: 11px 14px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 550;
+  text-align: left;
+  box-shadow: var(--shadow-xs);
+  transition:
+    background var(--transition-fast),
+    border-color var(--transition-fast),
+    box-shadow var(--transition-fast),
+    transform var(--transition-fast);
+}
+
+.quickTile:hover {
+  border-color: var(--primary-ring);
+  background: var(--surface);
+  box-shadow: var(--shadow-sm);
+  transform: translateY(-1px);
+}
+
+.quickTile:active {
+  transform: translateY(0);
+}
+
+.quickIcon {
+  width: 32px;
+  height: 32px;
+  border-radius: 9px;
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--primary-soft);
+  color: var(--primary);
+}
+
+.quickIconSoftware {
+  background: var(--success-soft);
+  color: var(--success);
+}
+
+.quickIconVault {
+  background: var(--warning-soft);
+  color: var(--warning);
+}
+
+.quickIconPaste {
+  background: var(--surface-2);
+  color: var(--text-muted);
+}
+
+.quickHintRow {
+  margin-top: 10px;
 }
 
 .grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
-  gap: 16px;
-  align-items: start;
+  grid-template-columns: repeat(auto-fit, minmax(340px, 1fr));
+  gap: 18px;
+  align-items: stretch;
+}
+
+.rowList {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
 }
 
 .rowItem {
   display: flex;
   align-items: center;
-  gap: 8px;
-  padding: 7px 8px;
+  gap: 10px;
+  padding: 8px 10px;
   border-radius: var(--radius-sm);
   border: 1px solid transparent;
   background: transparent;
@@ -24,48 +99,64 @@
   text-align: left;
   color: var(--text);
   font-size: 13px;
+  transition: background var(--transition-fast);
 }
 
 .rowItem:hover {
+  background: var(--surface-hover);
+}
+
+.rowIcon {
+  width: 26px;
+  height: 26px;
+  border-radius: 7px;
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   background: var(--surface-2);
+  color: var(--text-muted);
 }
 
 .draftRow {
   display: flex;
   align-items: center;
-  gap: 8px;
-  padding: 7px 4px;
+  gap: 10px;
+  padding: 10px 4px;
   border-bottom: 1px solid var(--border);
   font-size: 13px;
 }
 
 .draftRow:last-child {
   border-bottom: none;
+  padding-bottom: 2px;
 }
 
 .favGrid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
-  gap: 10px;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: 12px;
 }
 
 .favCard {
   display: flex;
   flex-direction: column;
-  gap: 6px;
-  padding: 10px 12px;
-  border-radius: var(--radius-sm);
+  gap: 8px;
+  padding: 13px 15px;
+  border-radius: var(--radius-md);
   border: 1px solid var(--border);
   background: var(--surface);
   text-align: left;
   color: var(--text);
+  box-shadow: var(--shadow-xs);
+  transition:
+    border-color var(--transition-fast),
+    box-shadow var(--transition-fast),
+    transform var(--transition-fast);
 }
 
 .favCard:hover {
-  border-color: var(--primary);
-  background: var(--primary-soft);
-}
-
-.quickBig {
-  grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+  border-color: var(--primary-ring);
+  box-shadow: var(--shadow-sm);
+  transform: translateY(-1px);
 }

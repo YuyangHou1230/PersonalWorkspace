@@ -58,15 +58,8 @@ export function ListItem({
       tabIndex={-1}
       onClick={onClick}
       onDoubleClick={onDoubleClick}
-      style={{
-        padding: '8px 10px',
-        borderRadius: 'var(--radius-sm)',
-        cursor: 'pointer',
-        border: active ? '1px solid var(--primary)' : '1px solid transparent',
-        background: selected ? 'var(--primary-soft)' : 'transparent',
-        outlineOffset: -2,
-        ...style,
-      }}
+      className={`list-item${selected ? ' list-item-selected' : ''}${active ? ' list-item-active' : ''}`}
+      style={style}
     >
       {children}
     </div>

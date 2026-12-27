@@ -1,107 +1,110 @@
+.container {
+  max-width: 1200px;
+  margin: 0 auto;
+}
+
 .pageHead {
   display: flex;
   align-items: center;
   gap: 10px;
   flex-wrap: wrap;
-  margin-bottom: 12px;
+  margin-bottom: 16px;
 }
 
 .toolbarRow {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 10px;
+  gap: 12px;
   flex-wrap: wrap;
-  margin-bottom: 10px;
+  margin-bottom: 18px;
 }
 
 .filterRow {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
   flex-wrap: wrap;
 }
 
-.filterSelect {
-  width: 132px;
-  min-height: 28px;
-  padding: 3px 8px;
-  font-size: 12px;
-}
-
-.viewToggle {
-  display: inline-flex;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
-  overflow: hidden;
-}
-
-.viewBtn {
-  border: none;
-  background: var(--surface);
+.filterRow .filterSelect {
+  width: 128px;
+  flex: 0 0 auto;
+  min-height: 30px;
   padding: 4px 10px;
   font-size: 12px;
-  color: var(--text-muted);
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-}
-
-.viewBtnActive {
-  background: var(--primary-soft);
-  color: var(--primary);
-  font-weight: 600;
-}
-
-.tableWrap {
-  overflow: auto;
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
-}
-
-.tableRow {
-  cursor: pointer;
-}
-
-.tableRow:focus-visible {
-  outline: var(--focus-ring);
-  outline-offset: -2px;
 }
 
 .iconBox {
-  width: 28px;
-  height: 28px;
-  border-radius: var(--radius-sm);
-  background: var(--surface-2);
+  width: 38px;
+  height: 38px;
+  border-radius: 10px;
+  background: var(--primary-soft);
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  color: var(--text-muted);
+  color: var(--primary);
   flex: none;
+}
+
+.iconWeb {
+  background: var(--success-soft);
+  color: var(--success);
+}
+
+.iconExtension {
+  background: var(--warning-soft);
+  color: var(--warning);
+}
+
+.iconAi {
+  background: rgba(139, 92, 246, 0.12);
+  color: #7c3aed;
+}
+
+:root[data-theme='dark'] .iconAi {
+  background: rgba(167, 139, 250, 0.16);
+  color: #a78bfa;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root[data-theme='system'] .iconAi {
+    background: rgba(167, 139, 250, 0.16);
+    color: #a78bfa;
+  }
 }
 
 .cardGrid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
-  gap: 12px;
+  grid-template-columns: repeat(auto-fill, minmax(292px, 1fr));
+  gap: 16px;
 }
 
 .swCard {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 12px;
   text-align: left;
-  padding: 12px;
+  padding: 16px 18px;
   border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
+  border-radius: var(--radius-lg);
   background: var(--surface);
   color: var(--text);
-  box-shadow: var(--shadow-sm);
+  box-shadow: var(--shadow-xs);
+  transition:
+    border-color var(--transition-fast),
+    box-shadow var(--transition-fast),
+    transform var(--transition-fast);
 }
 
 .swCard:hover {
-  border-color: var(--primary);
+  border-color: var(--primary-ring);
+  box-shadow: var(--shadow-sm);
+  transform: translateY(-2px);
+}
+
+.swCard:active {
+  transform: translateY(0);
 }
 
 .swCard:focus-visible {
@@ -109,10 +112,60 @@
   outline-offset: 2px;
 }
 
+.cardTop {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  width: 100%;
+}
+
+.cardTitleGroup {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.cardTitle {
+  font-size: 14.5px;
+  font-weight: 650;
+  letter-spacing: -0.01em;
+  color: var(--text);
+}
+
+.cardUrl {
+  font-size: 11.5px;
+  color: var(--text-faint);
+}
+
+.cardDesc {
+  font-size: 12.5px;
+  line-height: 1.55;
+  color: var(--text-muted);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  min-height: 20px;
+}
+
 .platformChips {
   display: flex;
-  gap: 4px;
+  gap: 5px;
   flex-wrap: wrap;
+}
+
+.cardFooter {
+  margin-top: auto;
+  padding-top: 10px;
+  border-top: 1px solid var(--border);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  font-size: 12px;
 }
 
 .editorRoot {
@@ -124,10 +177,10 @@
 .editorInner {
   max-width: 920px;
   margin: 0 auto;
-  padding: 20px;
+  padding: 24px 28px 40px;
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: 16px;
 }
 
 .editorHeader {
@@ -140,23 +193,30 @@
 .editorTitleInput {
   flex: 1;
   min-width: 220px;
-  font-size: 20px;
-  font-weight: 650;
+  font-size: 22px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
   border: none;
   background: transparent;
-  padding: 4px 6px;
+  padding: 5px 8px;
   border-radius: var(--radius-sm);
+  transition: background var(--transition-fast);
+}
+
+.editorTitleInput:hover:not(:focus) {
+  background: var(--surface-hover);
 }
 
 .editorTitleInput:focus {
-  background: var(--surface-2);
-  outline: var(--focus-ring);
+  background: var(--surface);
+  outline: none;
+  box-shadow: 0 0 0 2px var(--primary-ring);
 }
 
 .formGrid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
-  gap: 12px;
+  gap: 14px;
 }
 
 .formGridFull {
@@ -166,8 +226,8 @@
 .platformsRow {
   display: flex;
   flex-wrap: wrap;
-  gap: 12px;
-  padding: 4px 0;
+  gap: 14px;
+  padding: 5px 0;
 }
 
 .starsRow {
@@ -179,10 +239,15 @@
 .starBtn {
   border: none;
   background: transparent;
-  padding: 2px;
+  padding: 3px;
   display: inline-flex;
   color: var(--text-faint);
-  border-radius: 4px;
+  border-radius: 5px;
+  transition: color var(--transition-fast), transform var(--transition-fast);
+}
+
+.starBtn:hover {
+  transform: scale(1.12);
 }
 
 .starBtnActive {
@@ -192,11 +257,12 @@
 .section {
   background: var(--surface);
   border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
-  padding: 14px 16px;
+  border-radius: var(--radius-lg);
+  padding: 18px 20px;
+  box-shadow: var(--shadow-xs);
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 12px;
 }
 
 .sectionHead {
@@ -210,20 +276,21 @@
 .linkRow {
   display: flex;
   align-items: center;
-  gap: 8px;
-  padding: 6px 0;
+  gap: 10px;
+  padding: 8px 4px;
   border-bottom: 1px solid var(--border);
   font-size: 13px;
 }
 
 .linkRow:last-child {
   border-bottom: none;
+  padding-bottom: 2px;
 }
 
 .metaLine {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 10px;
   flex-wrap: wrap;
   font-size: 12px;
   color: var(--text-muted);

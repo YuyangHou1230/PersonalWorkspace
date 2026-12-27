@@ -1021,6 +1021,44 @@ let settings: AppSettings = {
   workspaceDir: 'D:\\PersonalWorkspace\\workspace',
 };
 
+interface MockAiProviderEntry {
+  id: string;
+  preset?: string | null;
+  providerName: string;
+  baseUrl: string;
+  model: string;
+  models: string[];
+  keyOrigin: string | null;
+  keyLast4: string;
+  updatedAt: string;
+}
+
+const mockAiProviders: MockAiProviderEntry[] = [
+  {
+    id: 'provider-openai',
+    preset: 'openai',
+    providerName: 'OpenAI',
+    baseUrl: 'https://api.openai.com/v1',
+    model: 'gpt-4o-mini',
+    models: ['gpt-4o-mini', 'gpt-4o', 'o3-mini'],
+    keyOrigin: 'https://api.openai.com:443',
+    keyLast4: '9f3a',
+    updatedAt: '2026-12-15T09:00:00.000Z',
+  },
+  {
+    id: 'provider-deepseek',
+    preset: 'deepseek',
+    providerName: 'DeepSeek',
+    baseUrl: 'https://api.deepseek.com/v1',
+    model: 'deepseek-chat',
+    models: ['deepseek-chat', 'deepseek-reasoner'],
+    keyOrigin: null,
+    keyLast4: '',
+    updatedAt: '2026-12-15T09:00:00.000Z',
+  },
+];
+let mockActiveAiProviderId: string | null = 'provider-openai';
+
 const aiSettings: AiSettings = {
   enabled: true,
   provider: 'openai',
@@ -1034,6 +1072,80 @@ const aiSettings: AiSettings = {
 // Mock mirror of the backend's DPAPI origin binding: the stored key only stays
 // valid while the configured base URL keeps the same scheme+host+port.
 let aiKeyOrigin: string | null = 'https://api.openai.com:443';
+
+function mockProviderKeyPresent(entry: MockAiProviderEntry): boolean {
+  if (!entry.keyOrigin) return false;
+  return entry.keyOrigin === mockAiOrigin(entry.baseUrl);
+}
+
+function toMockAiProviderDto(entry: MockAiProviderEntry) {
+  return {
+    id: entry.id,
+    preset: entry.preset ?? null,
+    providerName: entry.providerName,
+    baseUrl: entry.baseUrl,
+    model: entry.model,
+    models: [...entry.models],
+    apiKeyPresent: mockProviderKeyPresent(entry),
+    active: mockActiveAiProviderId === entry.id,
+    updatedAt: entry.updatedAt,
+  };
+}
+
+function syncActiveAiSettingsFromProviders() {
+  const active = mockAiProviders.find((p) => p.id === mockActiveAiProviderId) ?? null;
+  if (!active) {
+    aiSettings.provider = '';
+    aiSettings.baseUrl = '';
+    aiSettings.model = '';
+    aiSettings.keySet = false;
+    aiSettings.keyLast4 = '';
+    aiSettings.apiKeyPresent = false;
+    aiSettings.hasConfig = false;
+    aiSettings.enabled = false;
+    aiKeyOrigin = null;
+    return;
+  }
+  const hasKey = mockProviderKeyPresent(active);
+  aiSettings.provider = active.providerName;
+  aiSettings.baseUrl = active.baseUrl;
+  aiSettings.model = active.model;
+  aiSettings.keySet = hasKey;
+  aiSettings.keyLast4 = hasKey ? active.keyLast4 : '';
+  aiSettings.apiKeyPresent = hasKey;
+  aiSettings.hasConfig = true;
+  aiSettings.enabled = hasKey;
+  aiKeyOrigin = active.keyOrigin;
+}
+
+function mockCatalogForBaseUrl(baseUrl: string): string[] {
+  const lower = baseUrl.toLowerCase();
+  if (lower.includes('deepseek')) {
+    return ['deepseek-chat', 'deepseek-reasoner', 'deepseek-coder'];
+  }
+  if (lower.includes('openrouter')) {
+    return [
+      'anthropic/claude-3.7-sonnet',
+      'openai/gpt-4o-mini',
+      'openai/gpt-4o',
+      'google/gemini-2.5-pro',
+      'deepseek/deepseek-chat-v3',
+    ];
+  }
+  if (lower.includes('siliconflow')) {
+    return ['deepseek-ai/DeepSeek-V3', 'deepseek-ai/DeepSeek-R1', 'Qwen/Qwen2.5-72B-Instruct', 'THUDM/glm-4-9b-chat'];
+  }
+  if (lower.includes('dashscope')) {
+    return ['qwen-max', 'qwen-plus', 'qwen-turbo', 'qwen-long', 'qwq-32b'];
+  }
+  if (lower.includes('bigmodel')) {
+    return ['glm-4-plus', 'glm-4-air', 'glm-4-flash', 'glm-z1-air'];
+  }
+  if (lower.includes('localhost') || lower.includes('127.0.0.1')) {
+    return ['qwen2.5:14b', 'deepseek-r1:14b', 'llama3.3:8b', 'gemma3:12b'];
+  }
+  return ['gpt-4o-mini', 'gpt-4o', 'gpt-4.1', 'gpt-4.1-mini', 'o3-mini'];
+}
 
 function normalizeMockAiBaseUrl(raw: string): string {
   let trimmed = raw.trim().replace(/\/+$/, '');
@@ -2981,10 +3093,149 @@ export const mockClient: ApiClient = {
     return { ...aiSettings };
   },
 
-  async aiTest() {
-    await sleep(300);
-    if (!aiSettings.hasConfig || !aiSettings.keySet) fail('AI_NOT_CONFIGURED', false);
+  async aiProviderList() {
+    await sleep();
+    return {
+      providers: mockAiProviders.map(toMockAiProviderDto),
+      activeProviderId: mockActiveAiProviderId,
+    };
+  },
+
+  async aiProviderUpsert(request) {
+    await sleep();
+    const providerName = request.providerName.trim();
+    const model = request.model.trim();
+    if (!providerName) fail('VALIDATION', false, '提供方名称不能为空');
+    if (providerName.length > 50) fail('VALIDATION', false, '提供方名称不能超过 50 个字符');
+    if (!model) fail('VALIDATION', false, '模型名称不能为空');
+    if (model.length > 100) fail('VALIDATION', false, '模型名称不能超过 100 个字符');
+    const baseUrl = normalizeMockAiBaseUrl(request.baseUrl);
+    if (request.apiKey !== undefined && request.clearApiKey) {
+      fail('VALIDATION', false, '不能同时设置和清除 API Key');
+    }
+    if (request.apiKey !== undefined && request.apiKey.length === 0) {
+      fail('VALIDATION', false, 'API Key 不能为空');
+    }
+    const origin = mockAiOrigin(baseUrl);
+    const existing = request.id ? mockAiProviders.find((p) => p.id === request.id) : undefined;
+    const mergedModels = Array.from(
+      new Set([model, ...(request.models ?? existing?.models ?? [])].map((m) => m.trim()).filter(Boolean)),
+    );
+    let target: MockAiProviderEntry;
+    if (existing) {
+      if (request.apiKey) {
+        existing.keyOrigin = origin;
+        existing.keyLast4 = request.apiKey.slice(-4);
+      } else if (request.clearApiKey) {
+        existing.keyOrigin = null;
+        existing.keyLast4 = '';
+      } else if (existing.keyOrigin && existing.keyOrigin !== origin) {
+        existing.keyOrigin = null;
+        existing.keyLast4 = '';
+      }
+      existing.preset = request.preset ?? existing.preset ?? null;
+      existing.providerName = providerName;
+      existing.baseUrl = baseUrl;
+      existing.model = model;
+      existing.models = mergedModels;
+      existing.updatedAt = new Date().toISOString();
+      target = existing;
+    } else {
+      target = {
+        id: request.id?.trim() || nextId('provider'),
+        preset: request.preset ?? null,
+        providerName,
+        baseUrl,
+        model,
+        models: mergedModels,
+        keyOrigin: request.apiKey ? origin : null,
+        keyLast4: request.apiKey ? request.apiKey.slice(-4) : '',
+        updatedAt: new Date().toISOString(),
+      };
+      mockAiProviders.push(target);
+    }
+    if (request.setActive || !mockActiveAiProviderId) {
+      mockActiveAiProviderId = target.id;
+    }
+    if (mockActiveAiProviderId === target.id) {
+      syncActiveAiSettingsFromProviders();
+    }
+    return {
+      provider: toMockAiProviderDto(target),
+      activeProviderId: mockActiveAiProviderId,
+    };
+  },
+
+  async aiProviderDelete(request) {
+    await sleep();
+    const idx = mockAiProviders.findIndex((p) => p.id === request.id);
+    if (idx < 0) fail('NOT_FOUND', false, '未找到对应的 AI 供应商');
+    mockAiProviders.splice(idx, 1);
+    if (mockActiveAiProviderId === request.id) {
+      mockActiveAiProviderId = mockAiProviders[0]?.id ?? null;
+      syncActiveAiSettingsFromProviders();
+    }
+    return { ok: true as const, activeProviderId: mockActiveAiProviderId };
+  },
+
+  async aiProviderActivate(request) {
+    await sleep();
+    const entry = mockAiProviders.find((p) => p.id === request.id);
+    if (!entry) fail('NOT_FOUND', false, '未找到对应的 AI 供应商');
+    if (request.model !== undefined) {
+      const m = request.model.trim();
+      if (!m || m.length > 100) fail('VALIDATION', false, '模型名称不合法');
+      entry.model = m;
+      if (!entry.models.includes(m)) entry.models.unshift(m);
+      entry.updatedAt = new Date().toISOString();
+    }
+    mockActiveAiProviderId = entry.id;
+    syncActiveAiSettingsFromProviders();
+    return {
+      provider: toMockAiProviderDto(entry),
+      activeProviderId: mockActiveAiProviderId,
+    };
+  },
+
+  async aiModelsFetch(request) {
+    await sleep(360);
     if (!online) fail('AI_OFFLINE', true);
+    const normalizedBaseUrl = normalizeMockAiBaseUrl(request.baseUrl);
+    const isLocal =
+      normalizedBaseUrl.startsWith('http://localhost') || normalizedBaseUrl.startsWith('http://127.0.0.1');
+    const storedProvider = request.providerId
+      ? mockAiProviders.find((p) => p.id === request.providerId)
+      : undefined;
+    const hasKey =
+      Boolean(request.apiKey?.trim()) ||
+      Boolean(storedProvider && storedProvider.keyOrigin === mockAiOrigin(normalizedBaseUrl));
+    if (!isLocal && !hasKey) {
+      fail('AI_PROVIDER_ERROR', true, '请先填写有效的 API Key 再获取模型列表');
+    }
+    return {
+      models: mockCatalogForBaseUrl(normalizedBaseUrl),
+      normalizedBaseUrl,
+    };
+  },
+
+  async aiTest(request) {
+    await sleep(300);
+    if (!online) fail('AI_OFFLINE', true);
+    if (request?.providerId) {
+      const entry = mockAiProviders.find((p) => p.id === request.providerId);
+      if (!entry) fail('NOT_FOUND', false);
+      if (!mockProviderKeyPresent(entry)) fail('AI_NOT_CONFIGURED', false);
+      aiLogs.unshift({
+        id: nextId('ailog'),
+        at: new Date().toISOString(),
+        provider: entry.providerName,
+        feature: 'connection_test',
+        fields: [],
+        outcome: 'success',
+      });
+      return { ok: true, message: '连接成功', errorCode: null, latencyMs: 42 };
+    }
+    if (!aiSettings.hasConfig || !aiSettings.keySet) fail('AI_NOT_CONFIGURED', false);
     aiLogs.unshift({
       id: nextId('ailog'),
       at: new Date().toISOString(),

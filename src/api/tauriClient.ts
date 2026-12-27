@@ -13,6 +13,7 @@ import type {
   AiFeature,
   AiLogEntry,
   AiMessage,
+  AiProviderConfig,
   AiResult,
   AiSettings,
   AiTagCandidate,
@@ -1956,9 +1957,64 @@ export const tauriClient: ApiClient = {
     return mapAiSettings(config);
   },
 
-  async aiTest() {
+  async aiProviderList() {
+    const res = await call<{ providers: AiProviderConfig[]; activeProviderId: string | null }>('ai_provider_list');
+    return {
+      providers: res.providers ?? [],
+      activeProviderId: res.activeProviderId ?? null,
+    };
+  },
+
+  async aiProviderUpsert(request) {
+    const body: Json = {
+      providerName: request.providerName.trim(),
+      baseUrl: request.baseUrl.trim(),
+      model: request.model.trim(),
+    };
+    if (request.id) body.id = request.id;
+    if (request.preset) body.preset = request.preset;
+    if (request.models && request.models.length > 0) body.models = request.models;
+    if (request.apiKey) body.apiKey = request.apiKey;
+    else if (request.clearApiKey) body.clearApiKey = true;
+    if (request.setActive !== undefined) body.setActive = request.setActive;
+    const res = await call<{ provider: AiProviderConfig; activeProviderId: string | null }>('ai_provider_upsert', body);
+    return {
+      provider: res.provider,
+      activeProviderId: res.activeProviderId ?? null,
+    };
+  },
+
+  async aiProviderDelete(request) {
+    const res = await call<{ ok: boolean; activeProviderId: string | null }>('ai_provider_delete', { id: request.id });
+    return { ok: true as const, activeProviderId: res.activeProviderId ?? null };
+  },
+
+  async aiProviderActivate(request) {
+    const body: Json = { id: request.id };
+    if (request.model) body.model = request.model.trim();
+    const res = await call<{ provider: AiProviderConfig; activeProviderId: string | null }>('ai_provider_activate', body);
+    return {
+      provider: res.provider,
+      activeProviderId: res.activeProviderId ?? null,
+    };
+  },
+
+  async aiModelsFetch(request) {
     if (!onlineNow()) throw aiOffline();
-    const res = await call<{ ok: boolean; latencyMs?: number; message?: string; errorCode?: string | null }>('ai_test');
+    const body: Json = { baseUrl: request.baseUrl.trim() };
+    if (request.providerId) body.providerId = request.providerId;
+    if (request.apiKey) body.apiKey = request.apiKey;
+    const res = await call<{ models: string[]; normalizedBaseUrl: string }>('ai_models_fetch', body);
+    return {
+      models: res.models ?? [],
+      normalizedBaseUrl: res.normalizedBaseUrl ?? request.baseUrl.trim(),
+    };
+  },
+
+  async aiTest(request) {
+    if (!onlineNow()) throw aiOffline();
+    const body: Json = request?.providerId ? { providerId: request.providerId } : {};
+    const res = await call<{ ok: boolean; latencyMs?: number; message?: string; errorCode?: string | null }>('ai_test', body);
     const errorCode = res.errorCode ?? null;
     return {
       ok: Boolean(res.ok),

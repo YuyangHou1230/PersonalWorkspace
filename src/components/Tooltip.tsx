@@ -6,11 +6,7 @@ export function Tooltip({ label, children }: { label: string; children: ReactNod
     <RadixTooltip.Root>
       <RadixTooltip.Trigger asChild>{children}</RadixTooltip.Trigger>
       <RadixTooltip.Portal>
-        <RadixTooltip.Content
-          className="popover-content"
-          sideOffset={6}
-          style={{ padding: '4px 8px', fontSize: 12, minWidth: 'auto' }}
-        >
+        <RadixTooltip.Content className="tooltip-content" sideOffset={6}>
           {label}
         </RadixTooltip.Content>
       </RadixTooltip.Portal>

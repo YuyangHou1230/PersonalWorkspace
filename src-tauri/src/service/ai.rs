@@ -14,7 +14,11 @@ use std::time::{Duration, Instant};
 use zeroize::Zeroizing;
 
 pub const AI_TIMEOUT_SECS: u64 = 30;
+const AI_MODELS_TIMEOUT_SECS: u64 = 15;
 const AI_MAX_RESPONSE_BYTES: usize = 1024 * 1024;
+const AI_MAX_MODELS_RESPONSE_BYTES: usize = 2 * 1024 * 1024;
+const AI_MAX_PROVIDERS: usize = 50;
+const AI_MAX_MODELS_PER_PROVIDER: usize = 200;
 
 pub struct HttpAiTransport;
 
@@ -39,6 +43,81 @@ impl AiTransport for HttpAiTransport {
             Duration::from_secs(AI_TIMEOUT_SECS),
         )
     }
+
+    fn list_models(&self, base_url: &str, api_key: Option<&str>) -> ApiResult<Vec<String>> {
+        list_models_with_timeout(base_url, api_key, Duration::from_secs(AI_MODELS_TIMEOUT_SECS))
+    }
+}
+
+fn list_models_with_timeout(
+    base_url: &str,
+    api_key: Option<&str>,
+    timeout: Duration,
+) -> ApiResult<Vec<String>> {
+    let normalized = normalize_ai_base_url(base_url)?;
+    let url = format!("{}/models", normalized);
+    let client = reqwest::blocking::Client::builder()
+        .timeout(timeout)
+        .redirect(reqwest::redirect::Policy::none())
+        .build()
+        .map_err(|_| ApiError::from_code("AI_PROVIDER_ERROR"))?;
+    let mut req = client
+        .get(&url)
+        .header(reqwest::header::ACCEPT, "application/json");
+    if let Some(key) = api_key.filter(|k| !k.is_empty()) {
+        req = req.bearer_auth(key);
+    }
+    let response = req.send().map_err(|e| {
+        if e.is_timeout() {
+            ApiError::from_code("AI_TIMEOUT")
+        } else {
+            ApiError::from_code("AI_PROVIDER_ERROR")
+        }
+    })?;
+    if !response.status().is_success() {
+        return Err(ApiError::from_code("AI_PROVIDER_ERROR"));
+    }
+    let mut limited = response.take((AI_MAX_MODELS_RESPONSE_BYTES + 1) as u64);
+    let mut bytes = Vec::new();
+    limited.read_to_end(&mut bytes).map_err(|e| {
+        let reqwest_timeout = e
+            .get_ref()
+            .and_then(|inner| inner.downcast_ref::<reqwest::Error>())
+            .map(|err| err.is_timeout())
+            .unwrap_or(false);
+        if reqwest_timeout
+            || e.kind() == std::io::ErrorKind::TimedOut
+            || e.kind() == std::io::ErrorKind::WouldBlock
+        {
+            ApiError::from_code("AI_TIMEOUT")
+        } else {
+            ApiError::from_code("AI_PROVIDER_ERROR")
+        }
+    })?;
+    if bytes.len() > AI_MAX_MODELS_RESPONSE_BYTES {
+        return Err(ApiError::from_code("AI_RESPONSE_INVALID"));
+    }
+    let value: serde_json::Value = serde_json::from_slice(&bytes)
+        .map_err(|_| ApiError::from_code("AI_RESPONSE_INVALID"))?;
+    let mut seen = std::collections::BTreeSet::new();
+    let entries = value
+        .get("data")
+        .and_then(|v| v.as_array())
+        .or_else(|| value.get("models").and_then(|v| v.as_array()))
+        .ok_or_else(|| ApiError::from_code("AI_RESPONSE_INVALID"))?;
+    for entry in entries {
+        let model_id = entry
+            .as_str()
+            .or_else(|| entry.get("id").and_then(|v| v.as_str()))
+            .or_else(|| entry.get("name").and_then(|v| v.as_str()));
+        if let Some(raw_id) = model_id {
+            let trimmed = raw_id.trim();
+            if !trimmed.is_empty() && trimmed.len() <= 120 {
+                seen.insert(trimmed.to_string());
+            }
+        }
+    }
+    Ok(seen.into_iter().collect())
 }
 
 fn chat_with_timeout(
@@ -304,8 +383,376 @@ pub fn ai_config_set(core: &AppCore, req: AiConfigSetRequest) -> ApiResult<AiCon
     ai_config_get(core)
 }
 
-pub fn ai_test(core: &AppCore) -> ApiResult<AiTestResponse> {
-    let (config, key) = load_runtime_config_and_key(core)?;
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct StoredAiProvider {
+    id: String,
+    #[serde(default)]
+    preset: Option<String>,
+    provider_name: String,
+    base_url: String,
+    model: String,
+    #[serde(default)]
+    models: Vec<String>,
+    updated_at: String,
+}
+
+#[derive(Debug, Clone, Default, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct StoredAiProviderStore {
+    active_provider_id: Option<String>,
+    providers: Vec<StoredAiProvider>,
+}
+
+fn sanitize_models_list(primary_model: &str, models: Option<Vec<String>>) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut seen = std::collections::HashSet::new();
+    let push_one = |m: &str, out: &mut Vec<String>, seen: &mut std::collections::HashSet<String>| {
+        let trimmed = m.trim();
+        if trimmed.is_empty() || trimmed.len() > 120 || has_forbidden_control_chars(trimmed, false) {
+            return;
+        }
+        if out.len() >= AI_MAX_MODELS_PER_PROVIDER {
+            return;
+        }
+        if seen.insert(trimmed.to_string()) {
+            out.push(trimmed.to_string());
+        }
+    };
+    push_one(primary_model, &mut out, &mut seen);
+    if let Some(list) = models {
+        for m in list {
+            push_one(&m, &mut out, &mut seen);
+        }
+    }
+    out
+}
+
+fn load_provider_store(conn: &rusqlite::Connection) -> ApiResult<StoredAiProviderStore> {
+    if let Some(raw) = repo::get_setting_raw(conn, "ai_providers")? {
+        if let Ok(store) = serde_json::from_value::<StoredAiProviderStore>(raw) {
+            return Ok(store);
+        }
+    }
+    // Backwards compatibility: surface existing single ai_provider config as default entry.
+    if let Some(legacy) = load_config(conn)? {
+        let id = "default".to_string();
+        let entry = StoredAiProvider {
+            id: id.clone(),
+            preset: None,
+            provider_name: legacy.provider_name,
+            base_url: legacy.base_url,
+            model: legacy.model.clone(),
+            models: vec![legacy.model],
+            updated_at: now_iso(),
+        };
+        return Ok(StoredAiProviderStore {
+            active_provider_id: Some(id),
+            providers: vec![entry],
+        });
+    }
+    Ok(StoredAiProviderStore::default())
+}
+
+fn save_provider_store(conn: &rusqlite::Connection, store: &StoredAiProviderStore) -> ApiResult<()> {
+    let value = serde_json::to_value(store).map_err(|_| ApiError::internal("保存 AI 供应商失败"))?;
+    repo::set_setting_raw(conn, "ai_providers", &value)?;
+    if let Some(active) = store
+        .active_provider_id
+        .as_deref()
+        .and_then(|aid| store.providers.iter().find(|p| p.id == aid))
+    {
+        let active_value = serde_json::json!({
+            "providerName": active.provider_name,
+            "baseUrl": active.base_url,
+            "model": active.model
+        });
+        repo::set_setting_raw(conn, "ai_provider", &active_value)?;
+    } else {
+        conn.execute("DELETE FROM app_settings WHERE key = 'ai_provider'", [])?;
+    }
+    Ok(())
+}
+
+fn provider_key_for_base_url(
+    core: &AppCore,
+    provider_id: &str,
+    base_url: &str,
+    is_active: bool,
+) -> Option<security::StoredAiKey> {
+    if let Some(stored) = security::load_ai_provider_key(&core.paths.secrets_dir, provider_id) {
+        match (&stored.origin, ai_base_url_origin(base_url)) {
+            (Some(bound), Some(current)) if bound == &current => return Some(stored),
+            (Some(_), _) => {
+                let _ = security::delete_ai_provider_key(&core.paths.secrets_dir, provider_id);
+                return None;
+            }
+            (None, _) => return Some(stored),
+        }
+    }
+    // Legacy single-provider fallback for the active default provider.
+    if is_active || provider_id == "default" {
+        return ai_key_for_base_url(core, base_url);
+    }
+    None
+}
+
+fn to_provider_dto(
+    core: &AppCore,
+    entry: &StoredAiProvider,
+    active_id: Option<&str>,
+) -> AiProviderDto {
+    let active = active_id == Some(entry.id.as_str());
+    let key_present = provider_key_for_base_url(core, &entry.id, &entry.base_url, active).is_some();
+    AiProviderDto {
+        id: entry.id.clone(),
+        preset: entry.preset.clone(),
+        provider_name: entry.provider_name.clone(),
+        base_url: entry.base_url.clone(),
+        model: entry.model.clone(),
+        models: entry.models.clone(),
+        api_key_present: key_present,
+        active,
+        updated_at: entry.updated_at.clone(),
+    }
+}
+
+pub fn ai_provider_list(core: &AppCore) -> ApiResult<AiProviderListResponse> {
+    let store = core.with_conn(load_provider_store)?;
+    let active_id = store.active_provider_id.as_deref();
+    let providers = store
+        .providers
+        .iter()
+        .map(|entry| to_provider_dto(core, entry, active_id))
+        .collect();
+    Ok(AiProviderListResponse {
+        providers,
+        active_provider_id: store.active_provider_id,
+    })
+}
+
+pub fn ai_provider_upsert(
+    core: &AppCore,
+    req: AiProviderUpsertRequest,
+) -> ApiResult<AiProviderMutationResponse> {
+    validate_required_text(&req.provider_name, "提供方名称", 50)?;
+    validate_required_text(&req.model, "模型名称", 100)?;
+    let base_url = normalize_ai_base_url(&req.base_url)?;
+    let new_origin = ai_base_url_origin(&base_url)
+        .ok_or_else(|| ApiError::validation("AI 提供方地址不合法"))?;
+    if req.api_key.is_some() && req.clear_api_key == Some(true) {
+        return Err(ApiError::validation("不能同时设置和清除 API Key"));
+    }
+    if let Some(api_key) = req.api_key.as_deref() {
+        if api_key.is_empty() {
+            return Err(ApiError::validation("API Key 不能为空"));
+        }
+    }
+    let mut store = core.with_conn(load_provider_store)?;
+    let target_id = match req.id.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+        Some(existing_id) => existing_id.to_string(),
+        None => {
+            if store.providers.len() >= AI_MAX_PROVIDERS {
+                return Err(ApiError::validation("最多只能保存 50 个 AI 供应商"));
+            }
+            new_id()
+        }
+    };
+    let existing_idx = store.providers.iter().position(|p| p.id == target_id);
+    let existing_base = existing_idx.map(|i| store.providers[i].base_url.clone());
+    let was_active = store.active_provider_id.as_deref() == Some(target_id.as_str());
+
+    if req.clear_api_key == Some(true) {
+        security::delete_ai_provider_key(&core.paths.secrets_dir, &target_id)?;
+        if was_active {
+            let _ = security::delete_ai_key(&core.paths.secrets_dir);
+        }
+    } else if let Some(api_key) = req.api_key.as_deref() {
+        security::save_ai_provider_key(&core.paths.secrets_dir, &target_id, &new_origin, api_key)?;
+    } else if let Some(stored) = provider_key_for_base_url(
+        core,
+        &target_id,
+        existing_base.as_deref().unwrap_or(&base_url),
+        was_active,
+    ) {
+        let same_host = match &stored.origin {
+            Some(bound) => bound == &new_origin,
+            None => existing_base
+                .as_deref()
+                .and_then(ai_base_url_origin)
+                .map(|o| o == new_origin)
+                .unwrap_or(false),
+        };
+        if same_host {
+            security::save_ai_provider_key(&core.paths.secrets_dir, &target_id, &new_origin, stored.key.as_str())?;
+        } else {
+            security::delete_ai_provider_key(&core.paths.secrets_dir, &target_id)?;
+            if was_active {
+                let _ = security::delete_ai_key(&core.paths.secrets_dir);
+            }
+        }
+    }
+
+    let models = sanitize_models_list(req.model.trim(), req.models);
+    let entry = StoredAiProvider {
+        id: target_id.clone(),
+        preset: req
+            .preset
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty() && s.len() <= 40),
+        provider_name: req.provider_name.trim().to_string(),
+        base_url: base_url.clone(),
+        model: req.model.trim().to_string(),
+        models,
+        updated_at: now_iso(),
+    };
+    if let Some(idx) = existing_idx {
+        store.providers[idx] = entry.clone();
+    } else {
+        store.providers.push(entry.clone());
+    }
+    let should_activate = req.set_active == Some(true) || store.active_provider_id.is_none();
+    if should_activate {
+        store.active_provider_id = Some(target_id.clone());
+    }
+    if store.active_provider_id.as_deref() == Some(target_id.as_str()) {
+        // Keep legacy single-key file synced to active provider for compatibility.
+        if let Some(stored) = provider_key_for_base_url(core, &target_id, &base_url, true) {
+            let _ = security::save_ai_key(&core.paths.secrets_dir, &new_origin, stored.key.as_str());
+        } else {
+            let _ = security::delete_ai_key(&core.paths.secrets_dir);
+        }
+    }
+    core.with_tx(|conn| save_provider_store(conn, &store))?;
+    let dto = to_provider_dto(core, &entry, store.active_provider_id.as_deref());
+    Ok(AiProviderMutationResponse {
+        provider: dto,
+        active_provider_id: store.active_provider_id,
+    })
+}
+
+pub fn ai_provider_delete(
+    core: &AppCore,
+    req: AiProviderDeleteRequest,
+) -> ApiResult<AiProviderDeleteResponse> {
+    let mut store = core.with_conn(load_provider_store)?;
+    let Some(idx) = store.providers.iter().position(|p| p.id == req.id) else {
+        return Err(ApiError::not_found("未找到对应的 AI 供应商"));
+    };
+    store.providers.remove(idx);
+    let _ = security::delete_ai_provider_key(&core.paths.secrets_dir, &req.id);
+    if store.active_provider_id.as_deref() == Some(req.id.as_str()) {
+        store.active_provider_id = store.providers.first().map(|p| p.id.clone());
+        if let Some(next_active) = store.providers.first() {
+            if let Some(stored) =
+                provider_key_for_base_url(core, &next_active.id, &next_active.base_url, false)
+            {
+                if let Some(origin) = ai_base_url_origin(&next_active.base_url) {
+                    let _ = security::save_ai_key(&core.paths.secrets_dir, &origin, stored.key.as_str());
+                }
+            } else {
+                let _ = security::delete_ai_key(&core.paths.secrets_dir);
+            }
+        } else {
+            let _ = security::delete_ai_key(&core.paths.secrets_dir);
+        }
+    }
+    core.with_tx(|conn| save_provider_store(conn, &store))?;
+    Ok(AiProviderDeleteResponse {
+        ok: true,
+        active_provider_id: store.active_provider_id,
+    })
+}
+
+pub fn ai_provider_activate(
+    core: &AppCore,
+    req: AiProviderActivateRequest,
+) -> ApiResult<AiProviderMutationResponse> {
+    let mut store = core.with_conn(load_provider_store)?;
+    let Some(idx) = store.providers.iter().position(|p| p.id == req.id) else {
+        return Err(ApiError::not_found("未找到对应的 AI 供应商"));
+    };
+    if let Some(model) = req.model.as_deref() {
+        validate_required_text(model, "模型名称", 100)?;
+        let trimmed = model.trim().to_string();
+        store.providers[idx].model = trimmed.clone();
+        if !store.providers[idx].models.contains(&trimmed) {
+            store.providers[idx].models.insert(0, trimmed);
+        }
+        store.providers[idx].updated_at = now_iso();
+    }
+    store.active_provider_id = Some(req.id.clone());
+    let active = store.providers[idx].clone();
+    if let Some(stored) = provider_key_for_base_url(core, &active.id, &active.base_url, true) {
+        if let Some(origin) = ai_base_url_origin(&active.base_url) {
+            let _ = security::save_ai_key(&core.paths.secrets_dir, &origin, stored.key.as_str());
+        }
+    } else {
+        let _ = security::delete_ai_key(&core.paths.secrets_dir);
+    }
+    core.with_tx(|conn| save_provider_store(conn, &store))?;
+    let dto = to_provider_dto(core, &active, store.active_provider_id.as_deref());
+    Ok(AiProviderMutationResponse {
+        provider: dto,
+        active_provider_id: store.active_provider_id,
+    })
+}
+
+pub fn ai_models_fetch(
+    core: &AppCore,
+    req: AiModelsFetchRequest,
+) -> ApiResult<AiModelsFetchResponse> {
+    let normalized = normalize_ai_base_url(&req.base_url)?;
+    let target_origin = ai_base_url_origin(&normalized);
+    // Use inline key if provided; otherwise reuse the stored key ONLY if the
+    // requested provider's stored origin matches the normalized target origin.
+    let resolved_key: Option<Zeroizing<String>> = if let Some(inline) = req
+        .api_key
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        Some(Zeroizing::new(inline.to_string()))
+    } else if let Some(pid) = req.provider_id.as_deref().filter(|s| !s.is_empty()) {
+        let store = core.with_conn(load_provider_store)?;
+        let is_active = store.active_provider_id.as_deref() == Some(pid);
+        provider_key_for_base_url(core, pid, &normalized, is_active)
+            .filter(|stored| stored.origin.is_none() || stored.origin == target_origin)
+            .map(|stored| stored.key)
+    } else {
+        None
+    };
+    let models = core
+        .ai_transport
+        .list_models(&normalized, resolved_key.as_deref().map(|s| s.as_str()))?;
+    Ok(AiModelsFetchResponse {
+        models,
+        normalized_base_url: normalized,
+    })
+}
+
+pub fn ai_test_with_request(core: &AppCore, req: AiTestRequest) -> ApiResult<AiTestResponse> {
+    let (config, key) = if let Some(pid) = req.provider_id.as_deref().filter(|s| !s.is_empty()) {
+        let store = core.with_conn(load_provider_store)?;
+        let entry = store
+            .providers
+            .iter()
+            .find(|p| p.id == pid)
+            .ok_or_else(|| ApiError::not_found("未找到对应的 AI 供应商"))?;
+        let is_active = store.active_provider_id.as_deref() == Some(pid);
+        let stored = provider_key_for_base_url(core, pid, &entry.base_url, is_active)
+            .ok_or_else(|| ApiError::from_code("AI_NOT_CONFIGURED"))?;
+        (
+            AiRuntimeConfig {
+                provider_name: entry.provider_name.clone(),
+                base_url: entry.base_url.clone(),
+                model: entry.model.clone(),
+            },
+            stored.key,
+        )
+    } else {
+        load_runtime_config_and_key(core)?
+    };
     let started = Instant::now();
     let messages = vec![AiMessageDto {
         role: "user".to_string(),
@@ -318,8 +765,6 @@ pub fn ai_test(core: &AppCore) -> ApiResult<AiTestResponse> {
     let (ok, error_code, message) = match &result {
         Ok(_) => (true, None, "连接成功".to_string()),
         Err(e) => {
-            // Always return the fixed message for the mapped code; never echo
-            // provider response bodies, headers or credentials.
             let safe = ApiError::from_code(&e.code);
             (false, Some(safe.code), safe.message)
         }
@@ -339,16 +784,17 @@ pub fn ai_test(core: &AppCore) -> ApiResult<AiTestResponse> {
             None,
         )
     });
-    core.emit(
-        "audit_changed",
-        serde_json::json!({ "source": "ai" }),
-    );
+    core.emit("audit_changed", serde_json::json!({ "source": "ai" }));
     Ok(AiTestResponse {
         ok,
         latency_ms,
         error_code,
         message,
     })
+}
+
+pub fn ai_test(core: &AppCore) -> ApiResult<AiTestResponse> {
+    ai_test_with_request(core, AiTestRequest::default())
 }
 
 fn load_runtime_config_and_key(core: &AppCore) -> ApiResult<(AiRuntimeConfig, Zeroizing<String>)> {

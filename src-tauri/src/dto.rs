@@ -1361,6 +1361,47 @@ pub struct AiConfigSetRequest {
     pub clear_api_key: Option<bool>,
 }
 
+#[derive(Debug, Clone, Deserialize, Default)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct AiTestRequest {
+    pub provider_id: Option<String>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct AiProviderUpsertRequest {
+    pub id: Option<String>,
+    pub preset: Option<String>,
+    pub provider_name: String,
+    pub base_url: String,
+    pub model: String,
+    pub models: Option<Vec<String>>,
+    pub api_key: Option<String>,
+    pub clear_api_key: Option<bool>,
+    pub set_active: Option<bool>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct AiProviderDeleteRequest {
+    pub id: String,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct AiProviderActivateRequest {
+    pub id: String,
+    pub model: Option<String>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct AiModelsFetchRequest {
+    pub provider_id: Option<String>,
+    pub base_url: String,
+    pub api_key: Option<String>,
+}
+
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct AiSelectedFieldDto {
@@ -1419,6 +1460,48 @@ pub struct AiConfigResponse {
     pub base_url: Option<String>,
     pub model: Option<String>,
     pub api_key_present: bool,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AiProviderDto {
+    pub id: String,
+    pub preset: Option<String>,
+    pub provider_name: String,
+    pub base_url: String,
+    pub model: String,
+    pub models: Vec<String>,
+    pub api_key_present: bool,
+    pub active: bool,
+    pub updated_at: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AiProviderListResponse {
+    pub providers: Vec<AiProviderDto>,
+    pub active_provider_id: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AiProviderMutationResponse {
+    pub provider: AiProviderDto,
+    pub active_provider_id: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AiProviderDeleteResponse {
+    pub ok: bool,
+    pub active_provider_id: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AiModelsFetchResponse {
+    pub models: Vec<String>,
+    pub normalized_base_url: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

@@ -1,8 +1,21 @@
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
+import type { AiFeature, AiResult, SensitivityLevel } from '@/api/types';
+import type { AiApplyPayload } from '@/features/ai/AiResultDrawer';
 
 export type ToastKind = 'success' | 'error' | 'info';
 export type GlobalSaveStatus = 'idle' | 'saving' | 'saved' | 'error';
+
+export interface AiNoteContext {
+  noteId: string;
+  title: string;
+  sensitivity: SensitivityLevel;
+  result: AiResult | null;
+  applying: boolean;
+  onRunFeature: (feature: AiFeature) => void;
+  onApply: (payload: AiApplyPayload) => void | Promise<void>;
+  onClearResult: () => void;
+}
 
 export interface ToastItem {
   id: string;
@@ -25,6 +38,7 @@ interface UiState {
   // Persisted UI preferences (never secrets).
   sidebarCollapsed: boolean;
   listPaneWidth: number;
+  notesListCollapsed: boolean;
 
   // In-memory UI state only.
   toasts: ToastItem[];
@@ -36,10 +50,14 @@ interface UiState {
   agentActivity: AgentActivityBanner | null;
   capturePrefill: string | null;
   copyNoticeOpen: boolean;
+  aiSidebarOpen: boolean;
+  aiNoteContext: AiNoteContext | null;
 
   setSidebarCollapsed(collapsed: boolean): void;
   toggleSidebar(): void;
   setListPaneWidth(width: number): void;
+  setNotesListCollapsed(collapsed: boolean): void;
+  toggleNotesList(): void;
 
   addToast(toast: Omit<ToastItem, 'id'>): string;
   dismissToast(id: string): void;
@@ -51,6 +69,9 @@ interface UiState {
   setCapturePrefill(text: string | null): void;
   openCopyNotice(): void;
   closeCopyNotice(): void;
+  setAiSidebarOpen(open: boolean): void;
+  toggleAiSidebar(): void;
+  setAiNoteContext(ctx: AiNoteContext | null): void;
 }
 
 let toastSeq = 0;
@@ -59,7 +80,8 @@ export const useUiStore = create<UiState>()(
   persist(
     (set, get) => ({
       sidebarCollapsed: false,
-      listPaneWidth: 320,
+      listPaneWidth: 300,
+      notesListCollapsed: false,
 
       toasts: [],
       globalSaveStatus: 'idle',
@@ -70,10 +92,14 @@ export const useUiStore = create<UiState>()(
       agentActivity: null,
       capturePrefill: null,
       copyNoticeOpen: false,
+      aiSidebarOpen: false,
+      aiNoteContext: null,
 
       setSidebarCollapsed: (collapsed) => set({ sidebarCollapsed: collapsed }),
       toggleSidebar: () => set({ sidebarCollapsed: !get().sidebarCollapsed }),
-      setListPaneWidth: (width) => set({ listPaneWidth: Math.min(480, Math.max(260, width)) }),
+      setListPaneWidth: (width) => set({ listPaneWidth: Math.min(460, Math.max(250, width)) }),
+      setNotesListCollapsed: (collapsed) => set({ notesListCollapsed: collapsed }),
+      toggleNotesList: () => set({ notesListCollapsed: !get().notesListCollapsed }),
 
       addToast: (toast) => {
         toastSeq += 1;
@@ -90,12 +116,16 @@ export const useUiStore = create<UiState>()(
       setCapturePrefill: (text) => set({ capturePrefill: text }),
       openCopyNotice: () => set({ copyNoticeOpen: true }),
       closeCopyNotice: () => set({ copyNoticeOpen: false }),
+      setAiSidebarOpen: (open) => set({ aiSidebarOpen: open }),
+      toggleAiSidebar: () => set({ aiSidebarOpen: !get().aiSidebarOpen }),
+      setAiNoteContext: (ctx) => set({ aiNoteContext: ctx }),
     }),
     {
       name: 'pw-ui',
       partialize: (state) => ({
         sidebarCollapsed: state.sidebarCollapsed,
         listPaneWidth: state.listPaneWidth,
+        notesListCollapsed: state.notesListCollapsed,
       }),
     },
   ),

@@ -848,6 +848,69 @@ export interface AiTestResult {
   latencyMs?: number;
 }
 
+export interface AiProviderConfig {
+  id: string;
+  preset?: string | null;
+  providerName: string;
+  baseUrl: string;
+  model: string;
+  models: string[];
+  apiKeyPresent: boolean;
+  active: boolean;
+  updatedAt: string;
+}
+
+export interface AiProviderListResult {
+  providers: AiProviderConfig[];
+  activeProviderId: string | null;
+}
+
+export interface AiProviderUpsertRequest {
+  id?: string;
+  preset?: string;
+  providerName: string;
+  baseUrl: string;
+  model: string;
+  models?: string[];
+  apiKey?: string;
+  clearApiKey?: boolean;
+  setActive?: boolean;
+}
+
+export interface AiProviderMutationResult {
+  provider: AiProviderConfig;
+  activeProviderId: string | null;
+}
+
+export interface AiProviderDeleteRequest {
+  id: string;
+}
+
+export interface AiProviderDeleteResult {
+  ok: true;
+  activeProviderId: string | null;
+}
+
+export interface AiProviderActivateRequest {
+  id: string;
+  model?: string;
+}
+
+export interface AiModelsFetchRequest {
+  providerId?: string;
+  baseUrl: string;
+  apiKey?: string;
+}
+
+export interface AiModelsFetchResult {
+  models: string[];
+  normalizedBaseUrl: string;
+}
+
+export interface AiTestRequest {
+  providerId?: string;
+}
+
 export interface AiPrepareRequest {
   feature: AiFeature;
   itemId: string;
@@ -1236,7 +1299,12 @@ export interface ApiClient {
 
   aiSettingsGet(): Promise<AiSettings>;
   aiSettingsSet(request: AiSettingsSetRequest): Promise<AiSettings>;
-  aiTest(): Promise<AiTestResult>;
+  aiProviderList(): Promise<AiProviderListResult>;
+  aiProviderUpsert(request: AiProviderUpsertRequest): Promise<AiProviderMutationResult>;
+  aiProviderDelete(request: AiProviderDeleteRequest): Promise<AiProviderDeleteResult>;
+  aiProviderActivate(request: AiProviderActivateRequest): Promise<AiProviderMutationResult>;
+  aiModelsFetch(request: AiModelsFetchRequest): Promise<AiModelsFetchResult>;
+  aiTest(request?: AiTestRequest): Promise<AiTestResult>;
   aiPrepare(request: AiPrepareRequest): Promise<AiPrepareResult>;
   aiSend(request: AiSendRequest): Promise<AiSendResult>;
   aiApplySuggestion(request: AiApplySuggestionRequest): Promise<AiApplySuggestionResult>;

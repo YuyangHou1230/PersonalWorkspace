@@ -96,21 +96,22 @@ export function TrashPage() {
 
   return (
     <div className="page">
-      <h1 className="sr-only">{t('trash.title')}</h1>
-      <div className="page-header">
-        <h2 className="page-title" style={{ marginRight: 'auto' }}>
-          {t('trash.title')}
-        </h2>
-        <button
-          type="button"
-          className="btn btn-danger"
-          disabled={items.length === 0}
-          onClick={() => setEmptyOpen(true)}
-        >
-          <Trash2 size={14} aria-hidden="true" />
-          {t('trash.emptyBin')}
-        </button>
-      </div>
+      <div style={{ maxWidth: 1080, margin: '0 auto' }}>
+        <h1 className="sr-only">{t('trash.title')}</h1>
+        <div className="page-header">
+          <h2 className="page-title" style={{ marginRight: 'auto' }}>
+            {t('trash.title')}
+          </h2>
+          <button
+            type="button"
+            className="btn btn-danger"
+            disabled={items.length === 0}
+            onClick={() => setEmptyOpen(true)}
+          >
+            <Trash2 size={14} aria-hidden="true" />
+            {t('trash.emptyBin')}
+          </button>
+        </div>
 
       {trashQuery.isLoading ? (
         <div className="stack" style={{ gap: 8 }}>
@@ -224,6 +225,7 @@ export function TrashPage() {
           </div>
         ) : null}
       </Dialog>
+      </div>
     </div>
   );
 }

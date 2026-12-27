@@ -2,22 +2,45 @@ import * as Switch from '@radix-ui/react-switch';
 import type { ReactNode } from 'react';
 import { ErrorState } from '@/components/ErrorState';
 import { t } from '@/i18n';
+import styles from './Settings.module.css';
+
+export function SettingPageHeader({
+  title,
+  subtitle,
+  action,
+}: {
+  title: string;
+  subtitle?: string;
+  action?: ReactNode;
+}) {
+  return (
+    <div className={styles.sectionHeader}>
+      <div className={styles.sectionHeaderText}>
+        <h2 className="page-title">{title}</h2>
+        {subtitle ? <div className={styles.sectionSubtitle}>{subtitle}</div> : null}
+      </div>
+      {action ? <div style={{ flex: 'none' }}>{action}</div> : null}
+    </div>
+  );
+}
+
+export function SettingGroup({ title, children }: { title?: string; children: ReactNode }) {
+  return (
+    <section className={styles.group}>
+      {title ? <div className={styles.groupTitle}>{title}</div> : null}
+      <div className={styles.groupCard}>{children}</div>
+    </section>
+  );
+}
 
 export function SettingRow({ label, hint, children }: { label: string; hint?: string; children: ReactNode }) {
   return (
-    <div
-      className="card card-pad row"
-      style={{ justifyContent: 'space-between', alignItems: 'flex-start', gap: 16 }}
-    >
-      <div style={{ minWidth: 0 }}>
-        <div className="strong">{label}</div>
-        {hint ? (
-          <div className="small muted" style={{ marginTop: 2 }}>
-            {hint}
-          </div>
-        ) : null}
+    <div className={styles.rowItem}>
+      <div className={styles.rowMeta}>
+        <div className={styles.rowLabel}>{label}</div>
+        {hint ? <div className={styles.rowHint}>{hint}</div> : null}
       </div>
-      <div style={{ flex: 'none' }}>{children}</div>
+      <div className={styles.rowControl}>{children}</div>
     </div>
   );
 }

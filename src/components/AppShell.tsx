@@ -3,6 +3,7 @@ import {
   AppWindow,
   Check,
   Home,
+  Layers,
   Loader2,
   Lock,
   LockOpen,
@@ -10,12 +11,14 @@ import {
   PanelLeftOpen,
   Search as SearchIcon,
   Settings as SettingsIcon,
+  Sparkles,
   StickyNote,
   Trash2,
 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { Navigate, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { api, errorMessage } from '@/api/client';
+import { AiSidebar } from '@/features/ai/AiSidebar';
 import { SearchBox } from '@/features/search/SearchBox';
 import { VaultEventBridge } from '@/features/shell/VaultEventBridge';
 import { queryKeys } from '@/hooks/queryKeys';
@@ -43,10 +46,19 @@ export function AppShell() {
   const online = useUiStore((state) => state.online);
   const saveStatus = useUiStore((state) => state.globalSaveStatus);
   const agentActivity = useUiStore((state) => state.agentActivity);
+  const aiSidebarOpen = useUiStore((state) => state.aiSidebarOpen);
+  const toggleAiSidebar = useUiStore((state) => state.toggleAiSidebar);
+  const setAiSidebarOpen = useUiStore((state) => state.setAiSidebarOpen);
   const locked = useVaultStore((state) => state.locked);
   const autoLockAt = useVaultStore((state) => state.autoLockAt);
   const [now, setNow] = useState(() => Date.now());
   const lastTouchRef = useRef(0);
+  const isVaultRoute = location.pathname.startsWith('/vault');
+
+  // Privacy boundary (UI-SEC-07): never show AI sidebar on vault pages.
+  useEffect(() => {
+    if (isVaultRoute && aiSidebarOpen) setAiSidebarOpen(false);
+  }, [isVaultRoute, aiSidebarOpen, setAiSidebarOpen]);
 
   const appStatusQuery = useQuery({
     queryKey: queryKeys.appStatus,
@@ -219,6 +231,12 @@ export function AppShell() {
     <div className={styles.shell}>
       <VaultEventBridge />
       <aside className={`${styles.sidebar} ${collapsed ? styles.sidebarCollapsed : ''}`} aria-label={t('nav.mainNav')}>
+        <div className={styles.brand}>
+          <span className={styles.brandMark} aria-hidden="true">
+            <Layers size={15} strokeWidth={2.2} />
+          </span>
+          {!collapsed ? <span className={styles.brandName}>PersonalWorkspace</span> : null}
+        </div>
         <nav className={styles.nav} aria-label={t('nav.mainNav')}>
           {NAV_ITEMS.map(({ to, labelKey, Icon, end }) => {
             const label = t(labelKey);
@@ -306,11 +324,35 @@ export function AppShell() {
                 </span>
               </button>
             </Tooltip>
+            <Tooltip
+              label={
+                isVaultRoute
+                  ? t('topbar.aiVaultBlocked')
+                  : aiSidebarOpen
+                    ? t('topbar.aiToggleClose')
+                    : t('topbar.aiToggleOpen')
+              }
+            >
+              <button
+                type="button"
+                className={`${styles.iconTextBtn} ${styles.aiBtn} ${aiSidebarOpen && !isVaultRoute ? styles.aiBtnActive : ''}`}
+                disabled={isVaultRoute}
+                aria-pressed={aiSidebarOpen && !isVaultRoute}
+                aria-label={t('topbar.aiAssistant')}
+                onClick={toggleAiSidebar}
+              >
+                <Sparkles size={14} aria-hidden="true" />
+                <span>{t('topbar.aiAssistant')}</span>
+              </button>
+            </Tooltip>
           </div>
         </header>
-        <main className={styles.content}>
-          <Outlet />
-        </main>
+        <div className={styles.workspaceRow}>
+          <main className={styles.content}>
+            <Outlet />
+          </main>
+          {!isVaultRoute ? <AiSidebar /> : null}
+        </div>
       </div>
     </div>
   );

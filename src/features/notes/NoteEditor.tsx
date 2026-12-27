@@ -6,11 +6,10 @@ import {
   History,
   Lock,
   MoreHorizontal,
+  PanelLeftOpen,
   Paperclip,
   Pin,
   PinOff,
-  Plus,
-  Sparkles,
   Star,
   Trash2,
 } from 'lucide-react';
@@ -35,7 +34,7 @@ import { ErrorState } from '@/components/ErrorState';
 import { FolderPicker, FolderSelect, useFolderTree } from '@/components/FolderPicker';
 import { SaveIndicator } from '@/components/SaveIndicator';
 import { TagInput } from '@/components/TagInput';
-import { AiResultDrawer, type AiApplyPayload } from '@/features/ai/AiResultDrawer';
+import type { AiApplyPayload } from '@/features/ai/AiResultDrawer';
 import { setSecureNoteTransfer } from '@/features/vault/secureNoteTransfer';
 import { queryKeys } from '@/hooks/queryKeys';
 import { t } from '@/i18n';
@@ -55,8 +54,6 @@ const AI_FIELDS_BY_FEATURE: Record<AiFeature, AiField[]> = {
   tags: ['title', 'body'],
   todos: ['body'],
 };
-
-const AI_FEATURES: AiFeature[] = ['summary', 'title', 'tags', 'todos'];
 
 function sameStringArray(a: string[], b: string[]): boolean {
   if (a.length !== b.length) return false;
@@ -86,7 +83,10 @@ export function NoteEditor({ id }: { id: string }) {
   const listPath = listSearch ? `/notes?${listSearch}` : '/notes';
   const addToast = useUiStore((state) => state.addToast);
   const setGlobalSaveStatus = useUiStore((state) => state.setGlobalSaveStatus);
-  const online = useUiStore((state) => state.online);
+  const notesListCollapsed = useUiStore((state) => state.notesListCollapsed);
+  const setNotesListCollapsed = useUiStore((state) => state.setNotesListCollapsed);
+  const setAiSidebarOpen = useUiStore((state) => state.setAiSidebarOpen);
+  const setAiNoteContext = useUiStore((state) => state.setAiNoteContext);
   const locked = useVaultStore((state) => state.locked);
 
   const noteQuery = useQuery({
@@ -149,7 +149,6 @@ export function NoteEditor({ id }: { id: string }) {
 
   const [aiPreview, setAiPreview] = useState<{ feature: AiFeature; fields: AiField[] } | null>(null);
   const [aiResult, setAiResult] = useState<AiResult | null>(null);
-  const [aiDrawerOpen, setAiDrawerOpen] = useState(false);
   const [aiNotConfiguredOpen, setAiNotConfiguredOpen] = useState(false);
   const [aiApplying, setAiApplying] = useState(false);
 
@@ -164,6 +163,8 @@ export function NoteEditor({ id }: { id: string }) {
   const snapshotRef = useRef({ title: '', bodyMd: '', folderId: null as string | null, tagIds: [] as string[] });
   snapshotRef.current = { title, bodyMd, folderId, tagIds };
   const saveNowRef = useRef<(opts?: { force?: boolean }) => Promise<NoteGetResult | null>>(async () => null);
+  const runAiFeatureRef = useRef<(feature: AiFeature) => void>(() => {});
+  const applyAiResultRef = useRef<(payload: AiApplyPayload) => Promise<void>>(async () => {});
 
   useEffect(() => {
     mountedRef.current = true;
@@ -364,8 +365,8 @@ export function NoteEditor({ id }: { id: string }) {
       ) {
         return;
       }
-      if (aiDrawerOpen) {
-        setAiDrawerOpen(false);
+      if (useUiStore.getState().aiSidebarOpen) {
+        setAiSidebarOpen(false);
         return;
       }
       if (versionDrawerOpen) {
@@ -388,7 +389,7 @@ export function NoteEditor({ id }: { id: string }) {
     attachmentToRemove,
     aiNotConfiguredOpen,
     aiPreview,
-    aiDrawerOpen,
+    setAiSidebarOpen,
     versionDrawerOpen,
     mode,
   ]);
@@ -420,6 +421,9 @@ export function NoteEditor({ id }: { id: string }) {
       return;
     }
     setAiPreview({ feature, fields: AI_FIELDS_BY_FEATURE[feature] });
+  };
+  runAiFeatureRef.current = (feature) => {
+    void handleAiFeature(feature);
   };
 
   const toggleFavorite = async () => {
@@ -758,6 +762,30 @@ export function NoteEditor({ id }: { id: string }) {
       setAiApplying(false);
     }
   };
+  applyAiResultRef.current = applyAiResult;
+
+  // Publish active note context for the global right-side AI sidebar.
+  useEffect(() => {
+    if (!loaded) return;
+    setAiNoteContext({
+      noteId: id,
+      title,
+      sensitivity: effectiveSensitivity,
+      result: aiResult,
+      applying: aiApplying,
+      onRunFeature: (feature) => runAiFeatureRef.current(feature),
+      onApply: (payload) => applyAiResultRef.current(payload),
+      onClearResult: () => setAiResult(null),
+    });
+  }, [loaded, id, title, effectiveSensitivity, aiResult, aiApplying, setAiNoteContext]);
+
+  useEffect(() => {
+    return () => {
+      if (useUiStore.getState().aiNoteContext?.noteId === id) {
+        setAiNoteContext(null);
+      }
+    };
+  }, [id, setAiNoteContext]);
 
   const restoreVersion = (result: NoteGetResult) => {
     setTitle(result.note.title);
@@ -797,6 +825,17 @@ export function NoteEditor({ id }: { id: string }) {
     <div className={styles.root}>
       <div className={styles.header}>
         <div className={styles.titleRow}>
+          {notesListCollapsed ? (
+            <button
+              type="button"
+              className={styles.inlineIconBtn}
+              aria-label={t('notes.expandList')}
+              title={t('notes.expandList')}
+              onClick={() => setNotesListCollapsed(false)}
+            >
+              <PanelLeftOpen size={17} aria-hidden="true" />
+            </button>
+          ) : null}
           <input
             className={styles.titleInput}
             value={title}
@@ -922,31 +961,6 @@ export function NoteEditor({ id }: { id: string }) {
               </button>
             ))}
           </div>
-
-          {online ? (
-            <DropdownMenu.Root>
-              <DropdownMenu.Trigger asChild>
-                <button type="button" className="btn btn-sm" aria-label={t('notes.aiAssistant')}>
-                  <Sparkles size={13} aria-hidden="true" />
-                  {t('notes.aiAssistant')}
-                </button>
-              </DropdownMenu.Trigger>
-              <DropdownMenu.Portal>
-                <DropdownMenu.Content className="menu-content" align="end" sideOffset={4}>
-                  {AI_FEATURES.map((feature) => (
-                    <DropdownMenu.Item key={feature} className="menu-item" onSelect={() => void handleAiFeature(feature)}>
-                      {t(`notes.aiFeature.${feature}`)}
-                    </DropdownMenu.Item>
-                  ))}
-                </DropdownMenu.Content>
-              </DropdownMenu.Portal>
-            </DropdownMenu.Root>
-          ) : (
-            <button type="button" className="btn btn-sm" disabled title={t('notes.aiOffline')}>
-              <Sparkles size={13} aria-hidden="true" />
-              {t('notes.aiAssistant')}
-            </button>
-          )}
         </div>
       </div>
 
@@ -992,14 +1006,6 @@ export function NoteEditor({ id }: { id: string }) {
             }}
           />
         ) : null}
-
-        <AiResultDrawer
-          open={aiDrawerOpen && aiResult !== null}
-          result={aiResult}
-          applying={aiApplying}
-          onClose={() => setAiDrawerOpen(false)}
-          onApply={applyAiResult}
-        />
       </div>
 
       <div className={styles.attachments}>
@@ -1011,7 +1017,7 @@ export function NoteEditor({ id }: { id: string }) {
           <div className="row" style={{ gap: 6 }}>
             <span className="small faint">{t('attachment.dropHint')}</span>
             <button type="button" className="btn btn-sm" onClick={() => void addAttachmentByPick()}>
-              <Plus size={12} aria-hidden="true" />
+              <Paperclip size={12} aria-hidden="true" />
               {t('attachment.add')}
             </button>
           </div>
@@ -1281,7 +1287,7 @@ export function NoteEditor({ id }: { id: string }) {
         itemId={id}
         onSent={(result) => {
           setAiResult(result);
-          setAiDrawerOpen(true);
+          setAiSidebarOpen(true);
         }}
       />
 

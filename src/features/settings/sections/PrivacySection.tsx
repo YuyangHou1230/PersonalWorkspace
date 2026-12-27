@@ -3,7 +3,8 @@ import { api, errorMessage } from '@/api/client';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { SelectField } from '@/components/SelectField';
 import { t } from '@/i18n';
-import { SettingRow, SectionError } from '../settingsUi';
+import { SettingGroup, SettingPageHeader, SettingRow, SectionError } from '../settingsUi';
+import styles from '../Settings.module.css';
 import { useSettingsData } from '../useSettingsData';
 
 export function PrivacySection() {
@@ -40,29 +41,31 @@ export function PrivacySection() {
   };
 
   return (
-    <div className="stack">
-      <h2 className="page-title">{t('settings.section.privacy')}</h2>
+    <div className="stack" style={{ gap: 20 }}>
+      <SettingPageHeader title={t('settings.section.privacy')} subtitle={t('settings.privacy.subtitle')} />
 
-      <SettingRow label={t('settings.privacy.retentionTitle')} hint={t('settings.privacy.retentionHint')}>
-        <div style={{ width: 140 }}>
-          <SelectField
-            value={String(settings.auditRetentionDays)}
-            onChange={(value) =>
-              update({ auditRetentionDays: Number(value) }).catch((raw) =>
-                addToast({ kind: 'error', message: errorMessage(raw), persistent: true }),
-              )
-            }
-            ariaLabel={t('settings.privacy.retentionTitle')}
-            options={retentionOptions}
-          />
-        </div>
-      </SettingRow>
+      <SettingGroup title={t('settings.privacy.groupAudit')}>
+        <SettingRow label={t('settings.privacy.retentionTitle')} hint={t('settings.privacy.retentionHint')}>
+          <div className={styles.controlSelect}>
+            <SelectField
+              value={String(settings.auditRetentionDays)}
+              onChange={(value) =>
+                update({ auditRetentionDays: Number(value) }).catch((raw) =>
+                  addToast({ kind: 'error', message: errorMessage(raw), persistent: true }),
+                )
+              }
+              ariaLabel={t('settings.privacy.retentionTitle')}
+              options={retentionOptions}
+            />
+          </div>
+        </SettingRow>
 
-      <SettingRow label={t('settings.privacy.clearLogs')}>
-        <button type="button" className="btn btn-danger" onClick={() => setClearOpen(true)}>
-          {t('settings.privacy.clearLogs')}
-        </button>
-      </SettingRow>
+        <SettingRow label={t('settings.privacy.clearLogs')}>
+          <button type="button" className="btn btn-danger btn-sm" onClick={() => setClearOpen(true)}>
+            {t('settings.privacy.clearLogs')}
+          </button>
+        </SettingRow>
+      </SettingGroup>
 
       <section className="panel stack" style={{ gap: 8 }}>
         <div className="strong">{t('settings.privacy.leavingTitle')}</div>

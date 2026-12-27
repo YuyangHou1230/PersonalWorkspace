@@ -19,22 +19,24 @@ export function ErrorState({ error, onRetry, title }: ErrorStateProps) {
         flexDirection: 'column',
         alignItems: 'center',
         justifyContent: 'center',
-        gap: '6px',
-        padding: '24px 16px',
+        gap: '8px',
+        padding: '28px 20px',
         textAlign: 'center',
         color: 'var(--text-muted)',
       }}
     >
-      <AlertCircle size={22} color="var(--danger)" aria-hidden="true" />
-      <div style={{ fontWeight: 600, color: 'var(--text)' }}>{title ?? t('common.error')}</div>
-      <div style={{ fontSize: 13 }}>{errorMessage(error)}</div>
+      <div className="state-icon-box state-icon-box-danger">
+        <AlertCircle size={22} aria-hidden="true" />
+      </div>
+      <div style={{ fontSize: 14, fontWeight: 650, color: 'var(--text)' }}>{title ?? t('common.error')}</div>
+      <div style={{ fontSize: 13, maxWidth: 420 }}>{errorMessage(error)}</div>
       {canRetry ? (
         <button type="button" className="btn btn-sm" onClick={onRetry} style={{ marginTop: 4 }}>
           <RotateCcw size={13} aria-hidden="true" />
           {t('empty.retry')}
         </button>
       ) : null}
-      <div className="small faint">{t('empty.errorCode', { code: apiError.code })}</div>
+      <div className="small faint mono">{t('empty.errorCode', { code: apiError.code })}</div>
     </div>
   );
 }

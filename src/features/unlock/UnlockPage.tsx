@@ -9,8 +9,8 @@ export function UnlockPage() {
   const locked = useVaultStore((state) => state.locked);
 
   return (
-    <div style={{ height: '100vh', overflow: 'auto', display: 'flex', padding: 24, background: 'var(--bg)' }}>
-      <div className="card" style={{ width: 'min(420px, 100%)', padding: 24, margin: 'auto' }}>
+    <div style={{ height: '100vh', overflow: 'auto', display: 'flex', padding: 28, background: 'var(--ambient-glow), var(--bg)' }}>
+      <div className="card" style={{ width: 'min(420px, 100%)', padding: '30px 28px', margin: 'auto', borderRadius: 'var(--radius-dialog)', boxShadow: 'var(--shadow-md)', borderColor: 'var(--border-strong)' }}>
         <h1 className="page-title" style={{ marginBottom: 10 }}>
           {t('unlock.title')}
         </h1>

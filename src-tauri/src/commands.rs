@@ -682,9 +682,59 @@ pub async fn ai_config_set(state: State<'_, AppState>, request: Value) -> Result
 
 #[tauri::command]
 pub async fn ai_test(state: State<'_, AppState>, request: Value) -> Result<AiTestResponse, ApiError> {
+    let req: AiTestRequest = parse(request)?;
+    let core = state.core()?;
+    run_cmd(core, move |c| crate::service::ai::ai_test_with_request(&c, req)).await
+}
+
+#[tauri::command]
+pub async fn ai_provider_list(
+    state: State<'_, AppState>,
+    request: Value,
+) -> Result<AiProviderListResponse, ApiError> {
     let _req: EmptyRequest = parse(request)?;
     let core = state.core()?;
-    run_cmd(core, |c| crate::service::ai::ai_test(&c)).await
+    run_plain(core, |c| crate::service::ai::ai_provider_list(&c)).await
+}
+
+#[tauri::command]
+pub async fn ai_provider_upsert(
+    state: State<'_, AppState>,
+    request: Value,
+) -> Result<AiProviderMutationResponse, ApiError> {
+    let req: AiProviderUpsertRequest = parse(request)?;
+    let core = state.core()?;
+    run_cmd(core, move |c| crate::service::ai::ai_provider_upsert(&c, req)).await
+}
+
+#[tauri::command]
+pub async fn ai_provider_delete(
+    state: State<'_, AppState>,
+    request: Value,
+) -> Result<AiProviderDeleteResponse, ApiError> {
+    let req: AiProviderDeleteRequest = parse(request)?;
+    let core = state.core()?;
+    run_cmd(core, move |c| crate::service::ai::ai_provider_delete(&c, req)).await
+}
+
+#[tauri::command]
+pub async fn ai_provider_activate(
+    state: State<'_, AppState>,
+    request: Value,
+) -> Result<AiProviderMutationResponse, ApiError> {
+    let req: AiProviderActivateRequest = parse(request)?;
+    let core = state.core()?;
+    run_cmd(core, move |c| crate::service::ai::ai_provider_activate(&c, req)).await
+}
+
+#[tauri::command]
+pub async fn ai_models_fetch(
+    state: State<'_, AppState>,
+    request: Value,
+) -> Result<AiModelsFetchResponse, ApiError> {
+    let req: AiModelsFetchRequest = parse(request)?;
+    let core = state.core()?;
+    run_cmd(core, move |c| crate::service::ai::ai_models_fetch(&c, req)).await
 }
 
 #[tauri::command]

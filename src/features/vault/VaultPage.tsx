@@ -75,7 +75,21 @@ function LockedVaultView() {
   return (
     <div className={styles.lockedWrap}>
       <div className={styles.lockedCard}>
-        <Lock size={40} color="var(--warning)" aria-hidden="true" />
+        <div
+          style={{
+            width: 58,
+            height: 58,
+            borderRadius: 16,
+            background: 'var(--warning-soft)',
+            border: '1px solid var(--warning-border)',
+            color: 'var(--warning)',
+            display: 'inline-flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+          }}
+        >
+          <Lock size={26} aria-hidden="true" />
+        </div>
         <h1 className="page-title">{t('unlock.lockedTitle')}</h1>
         <div className="muted small">{t('unlock.description')}</div>
         <div className={styles.lockedForm}>

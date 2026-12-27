@@ -186,7 +186,16 @@ beforeEach(() => {
   });
 });
 
+function openCategoryPicker() {
+  const trigger = screen.getByTestId('notes-category-picker');
+  if (trigger.getAttribute('aria-expanded') !== 'true') {
+    fireEvent.click(trigger);
+  }
+  return trigger;
+}
+
 function viewButton(name: string) {
+  openCategoryPicker();
   return screen.getByRole('button', { name: new RegExp(`^${name}`) });
 }
 
@@ -204,6 +213,7 @@ describe('NotesPage category navigation (G2)', () => {
     ];
     renderNotes();
     await screen.findByText('收件箱随手记');
+    openCategoryPicker();
 
     for (const label of [
       t('notes.view.all'),
@@ -241,12 +251,14 @@ describe('NotesPage category navigation (G2)', () => {
     );
     await waitFor(() => expect(screen.getByTestId('item-n-legacy-a')).toBeInTheDocument());
     expect(screen.queryByTestId('item-n-legacy-b')).toBeNull();
+    openCategoryPicker();
     expect(screen.getAllByRole('button', { name: /^旧分类/ })).toHaveLength(2);
   });
 
   it('collapses and expands user categories, auto-expanding when many categories or an active folder needs it', async () => {
     const view = renderNotes();
     await screen.findByText('收件箱随手记');
+    openCategoryPicker();
     const toggle = screen.getByRole('button', { name: new RegExp(`^${t('notes.categories')}`) });
     expect(toggle).toHaveAttribute('aria-expanded', 'true');
     expect(screen.getByRole('searchbox', { name: t('notes.categorySearch') })).toBeInTheDocument();
@@ -268,6 +280,7 @@ describe('NotesPage category navigation (G2)', () => {
     ];
     const many = renderNotes();
     await screen.findByText('收件箱随手记');
+    openCategoryPicker();
     const manyToggle = screen.getByRole('button', { name: new RegExp(`^${t('notes.categories')}`) });
     expect(manyToggle).toHaveAttribute('aria-expanded', 'false');
     expect(screen.queryByRole('button', { name: /^分类0/ })).toBeNull();
@@ -276,6 +289,7 @@ describe('NotesPage category navigation (G2)', () => {
     // Refreshing with an active folder URL auto-expands and echoes the active category.
     renderNotes('/notes?folder=folder-work');
     await screen.findByText('工作计划');
+    openCategoryPicker();
     expect(screen.getByRole('button', { name: new RegExp(`^${t('notes.categories')}`) })).toHaveAttribute('aria-expanded', 'true');
     expect(screen.getByRole('button', { name: /^工作/ })).toHaveAttribute('aria-current', 'true');
   });
@@ -283,6 +297,7 @@ describe('NotesPage category navigation (G2)', () => {
   it('filters user categories by search while keeping the tree context', async () => {
     renderNotes();
     await screen.findByText('收件箱随手记');
+    openCategoryPicker();
     const search = screen.getByRole('searchbox', { name: t('notes.categorySearch') });
 
     fireEvent.change(search, { target: { value: '周' } });
@@ -359,6 +374,7 @@ describe('NotesPage category navigation (G2)', () => {
     expect(screen.getByTestId('location')).toHaveTextContent('/notes?view=archived');
 
     // 回收站 system view links to the trash page
+    openCategoryPicker();
     fireEvent.click(screen.getByRole('link', { name: new RegExp(`^${t('notes.view.trash')}`) }));
     await screen.findByText('trash-page');
     expect(screen.getByTestId('location')).toHaveTextContent('/trash');
@@ -395,6 +411,7 @@ describe('NotesPage category navigation (G2)', () => {
     // Simulated refresh: same URL and old folders/notes still produce the same assignment.
     renderNotes('/notes?folder=folder-work');
     await waitFor(() => expect(screen.getByTestId('item-n-work')).toBeInTheDocument());
+    openCategoryPicker();
     expect(screen.getByRole('button', { name: /^收件箱/ })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /^周会/ })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /^私人备忘/ })).toBeInTheDocument();

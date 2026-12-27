@@ -10,6 +10,7 @@ import {
   Inbox,
   Library,
   MoreHorizontal,
+  PanelLeftClose,
   Pin,
   Plus,
   Search,
@@ -127,6 +128,8 @@ export function NotesPage() {
   const addToast = useUiStore((state) => state.addToast);
   const listWidth = useUiStore((state) => state.listPaneWidth);
   const setListPaneWidth = useUiStore((state) => state.setListPaneWidth);
+  const notesListCollapsed = useUiStore((state) => state.notesListCollapsed);
+  const setNotesListCollapsed = useUiStore((state) => state.setNotesListCollapsed);
 
   const foldersQuery = useFolderTree('note');
   const tagsQuery = useQuery({
@@ -138,8 +141,11 @@ export function NotesPage() {
   const [tagFilter, setTagFilter] = useState('all');
   const [sourceFilter, setSourceFilter] = useState('all');
   const [sort, setSort] = useState<SortOption>('updated');
+  const [categoryMenuOpen, setCategoryMenuOpen] = useState(false);
   const [categorySearch, setCategorySearch] = useState('');
   const [categoriesOpenOverride, setCategoriesOpenOverride] = useState<boolean | null>(null);
+  const pickerRef = useRef<HTMLDivElement | null>(null);
+  const contextMenuRef = useRef<HTMLDivElement | null>(null);
 
   const [contextMenu, setContextMenu] = useState<{ folderId: string; x: number; y: number } | null>(null);
   const [folderDialog, setFolderDialog] = useState<FolderDialogState | null>(null);
@@ -248,6 +254,7 @@ export function NotesPage() {
 
   const selectView = (next: NotesView) => {
     setSearchParams(viewSearchParams(next), { replace: true });
+    setCategoryMenuOpen(false);
   };
 
   const noteLink = (noteId: string) => `/notes/${noteId}${viewSearch}`;
@@ -293,6 +300,25 @@ export function NotesPage() {
     })();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [searchParams, foldersQuery.isPending, inboxId]);
+
+  useEffect(() => {
+    if (!categoryMenuOpen) return;
+    const onMouseDown = (event: MouseEvent) => {
+      const target = event.target as Node;
+      if (pickerRef.current?.contains(target)) return;
+      if (contextMenuRef.current?.contains(target)) return;
+      setCategoryMenuOpen(false);
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setCategoryMenuOpen(false);
+    };
+    document.addEventListener('mousedown', onMouseDown);
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', onMouseDown);
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, [categoryMenuOpen]);
 
   useEffect(() => {
     if (!contextMenu) return;
@@ -478,6 +504,26 @@ export function NotesPage() {
       ? activeFolder?.name ?? t('notes.folder')
       : t(`notes.viewTitle.${activeView.kind}`);
 
+  const activeViewCount = (() => {
+    if (activeView.kind === 'all') return counts.all;
+    if (activeView.kind === 'recent') return counts.recent;
+    if (activeView.kind === 'favorites') return counts.favorites;
+    if (activeView.kind === 'uncategorized') return counts.uncategorized;
+    if (activeView.kind === 'folder') return counts.byFolder?.get(activeView.folderId);
+    return undefined;
+  })();
+
+  const ActiveViewIcon: LucideIcon = (() => {
+    if (activeView.kind === 'recent') return Clock;
+    if (activeView.kind === 'favorites') return Star;
+    if (activeView.kind === 'uncategorized') return Inbox;
+    if (activeView.kind === 'archived') return Archive;
+    if (activeView.kind === 'folder') return Folder;
+    return Library;
+  })();
+
+  const showListColumn = !notesListCollapsed || !id;
+
   const emptyState = (() => {
     if (filtersActive) {
       return (
@@ -548,97 +594,131 @@ export function NotesPage() {
 
   return (
     <div className={styles.root}>
-      <aside className={styles.folderColumn} aria-label={t('folder.treeAria')}>
-        <div className={styles.folderHeader}>
-          <span>{t('notes.title')}</span>
-          <button
-            type="button"
-            className="btn btn-ghost btn-sm btn-icon"
-            aria-label={t('folder.newSubfolder')}
-            title={t('folder.newSubfolder')}
-            onClick={() => openCreateFolder(null)}
-          >
-            <Plus size={14} aria-hidden="true" />
-          </button>
-        </div>
-        <div className={styles.systemNav} role="group" aria-label={t('notes.systemViews')}>
-          <div className={styles.sectionLabel}>{t('notes.systemViews')}</div>
-          {renderSystemView({ kind: 'all' }, Library, t('notes.view.all'), counts.all)}
-          {renderSystemView({ kind: 'recent' }, Clock, t('notes.view.recent'), counts.recent)}
-          {renderSystemView({ kind: 'favorites' }, Star, t('notes.view.favorites'), counts.favorites)}
-          {renderSystemView({ kind: 'uncategorized' }, Inbox, t('notes.view.uncategorized'), counts.uncategorized)}
-          <Link to="/trash" className={styles.treeItem}>
-            <Trash2 size={13} aria-hidden="true" />
-            <span className="truncate" style={{ flex: 1 }}>
-              {t('notes.view.trash')}
-            </span>
-            {trashNoteCount !== undefined ? <span className={styles.countBadge}>{trashNoteCount}</span> : null}
-          </Link>
-          <div className={styles.navDivider} />
-          {renderSystemView({ kind: 'archived' }, Archive, t('notes.view.archived'))}
-        </div>
+      {showListColumn ? (
+        <section className={styles.listColumn} style={{ width: listWidth }} aria-label={t('notes.listAria')}>
+          <div className={styles.listHeader}>
+            <div className={styles.listTitleRow}>
+              <div className={styles.viewPickerWrap} ref={pickerRef}>
+                <button
+                  type="button"
+                  data-testid="notes-category-picker"
+                  className={`${styles.viewPickerBtn} ${categoryMenuOpen ? styles.viewPickerBtnOpen : ''}`}
+                  aria-label={t('notes.categoryPickerAria')}
+                  aria-expanded={categoryMenuOpen}
+                  aria-haspopup="true"
+                  onClick={() => setCategoryMenuOpen((open) => !open)}
+                >
+                  <ActiveViewIcon size={14} aria-hidden="true" style={{ color: 'var(--primary)', flex: 'none' }} />
+                  <span className="truncate">{viewTitle}</span>
+                  {activeViewCount !== undefined ? <span className={styles.countBadge}>{activeViewCount}</span> : null}
+                  <ChevronDown size={13} className={styles.viewPickerChevron} aria-hidden="true" />
+                </button>
 
-        <section className={styles.categoriesSection} aria-label={t('notes.categories')}>
-          <button
-            type="button"
-            className={styles.categoriesToggle}
-            aria-expanded={categoriesOpen}
-            aria-controls="notes-category-panel"
-            onClick={toggleCategories}
-          >
-            {categoriesOpen ? (
-              <ChevronDown size={13} aria-hidden="true" />
-            ) : (
-              <ChevronRight size={13} aria-hidden="true" />
-            )}
-            <span className="truncate" style={{ flex: 1 }}>
-              {t('notes.categories')}
-            </span>
-            <span className={styles.countBadge}>{allFolders.length}</span>
-          </button>
-          {categoriesOpen ? (
-            <div id="notes-category-panel" className={styles.categoriesPanel}>
-              <div className={styles.categorySearchWrap}>
-                <Search size={12} aria-hidden="true" />
-                <input
-                  type="search"
-                  className={`input input-sm ${styles.categorySearch}`}
-                  value={categorySearch}
-                  placeholder={t('notes.categorySearchPlaceholder')}
-                  aria-label={t('notes.categorySearch')}
-                  onChange={(event) => setCategorySearch(event.target.value)}
-                />
+                {categoryMenuOpen ? (
+                  <aside className={styles.categoryPopover} aria-label={t('folder.treeAria')}>
+                    <div className={styles.popoverHeader}>
+                      <span>{t('notes.systemViews')}</span>
+                      <button
+                        type="button"
+                        className="btn btn-ghost btn-sm btn-icon"
+                        aria-label={t('folder.newSubfolder')}
+                        title={t('folder.newSubfolder')}
+                        onClick={() => {
+                          setCategoryMenuOpen(false);
+                          openCreateFolder(null);
+                        }}
+                      >
+                        <Plus size={14} aria-hidden="true" />
+                      </button>
+                    </div>
+                    <div className={styles.popoverScroll}>
+                      <div className={styles.systemNav} role="group" aria-label={t('notes.systemViews')}>
+                        {renderSystemView({ kind: 'all' }, Library, t('notes.view.all'), counts.all)}
+                        {renderSystemView({ kind: 'recent' }, Clock, t('notes.view.recent'), counts.recent)}
+                        {renderSystemView({ kind: 'favorites' }, Star, t('notes.view.favorites'), counts.favorites)}
+                        {renderSystemView({ kind: 'uncategorized' }, Inbox, t('notes.view.uncategorized'), counts.uncategorized)}
+                        <Link to="/trash" className={styles.treeItem} onClick={() => setCategoryMenuOpen(false)}>
+                          <Trash2 size={13} aria-hidden="true" />
+                          <span className="truncate" style={{ flex: 1 }}>
+                            {t('notes.view.trash')}
+                          </span>
+                          {trashNoteCount !== undefined ? <span className={styles.countBadge}>{trashNoteCount}</span> : null}
+                        </Link>
+                        <div className={styles.navDivider} />
+                        {renderSystemView({ kind: 'archived' }, Archive, t('notes.view.archived'))}
+                      </div>
+
+                      <section className={styles.categoriesSection} aria-label={t('notes.categories')}>
+                        <button
+                          type="button"
+                          className={styles.categoriesToggle}
+                          aria-expanded={categoriesOpen}
+                          aria-controls="notes-category-panel"
+                          onClick={toggleCategories}
+                        >
+                          {categoriesOpen ? (
+                            <ChevronDown size={13} aria-hidden="true" />
+                          ) : (
+                            <ChevronRight size={13} aria-hidden="true" />
+                          )}
+                          <span className="truncate" style={{ flex: 1 }}>
+                            {t('notes.categories')}
+                          </span>
+                          <span className={styles.countBadge}>{allFolders.length}</span>
+                        </button>
+                        {categoriesOpen ? (
+                          <div id="notes-category-panel" className={styles.categoriesPanel}>
+                            <div className={styles.categorySearchWrap}>
+                              <Search size={12} aria-hidden="true" />
+                              <input
+                                type="search"
+                                className={`input input-sm ${styles.categorySearch}`}
+                                value={categorySearch}
+                                placeholder={t('notes.categorySearchPlaceholder')}
+                                aria-label={t('notes.categorySearch')}
+                                onChange={(event) => setCategorySearch(event.target.value)}
+                              />
+                            </div>
+                            {foldersQuery.isLoading ? (
+                              <div className="small muted" style={{ padding: 8 }}>
+                                {t('state.loading')}
+                              </div>
+                            ) : folderTree.length === 0 ? (
+                              <div className="small muted" style={{ padding: 8 }}>
+                                {categorySearch.trim() ? t('notes.categorySearchEmpty') : t('notes.categoryEmpty')}
+                              </div>
+                            ) : (
+                              folderTree.map((folder) => renderTreeRow(folder, 0))
+                            )}
+                          </div>
+                        ) : null}
+                      </section>
+                    </div>
+                  </aside>
+                ) : null}
               </div>
-              {foldersQuery.isLoading ? (
-                <div className="small muted" style={{ padding: 8 }}>
-                  {t('state.loading')}
-                </div>
-              ) : folderTree.length === 0 ? (
-                <div className="small muted" style={{ padding: 8 }}>
-                  {categorySearch.trim() ? t('notes.categorySearchEmpty') : t('notes.categoryEmpty')}
-                </div>
-              ) : (
-                folderTree.map((folder) => renderTreeRow(folder, 0))
-              )}
-            </div>
-          ) : null}
-        </section>
-      </aside>
 
-      <section className={styles.listColumn} style={{ width: listWidth }} aria-label={t('notes.listAria')}>
-        <div className={styles.listHeader}>
-          <div className={styles.listTitleRow}>
-            <span className="strong">{viewTitle}</span>
-            <button
-              type="button"
-              className="btn btn-primary btn-sm"
-              onClick={() => void createNote(activeFolderId ?? inboxId)}
-            >
-              <FilePlus2 size={13} aria-hidden="true" />
-              {t('notes.new')}
-            </button>
-          </div>
-          <div className={styles.filtersRow}>
+              <button
+                type="button"
+                className="btn btn-primary btn-sm"
+                onClick={() => void createNote(activeFolderId ?? inboxId)}
+              >
+                <FilePlus2 size={13} aria-hidden="true" />
+                {t('notes.new')}
+              </button>
+              {id ? (
+                <button
+                  type="button"
+                  className="btn btn-ghost btn-sm btn-icon"
+                  aria-label={t('notes.collapseList')}
+                  title={t('notes.collapseList')}
+                  onClick={() => setNotesListCollapsed(true)}
+                >
+                  <PanelLeftClose size={14} aria-hidden="true" />
+                </button>
+              ) : null}
+            </div>
+            <div className={styles.filtersRow}>
             <SelectField
               className={styles.filterSelect}
               value={effectiveSort}
@@ -728,7 +808,8 @@ export function NotesPage() {
           title={t('tooltip.listWidthDrag')}
           onMouseDown={startResize}
         />
-      </section>
+        </section>
+      ) : null}
 
       <section className={styles.detail}>
         {id ? (
@@ -745,6 +826,7 @@ export function NotesPage() {
 
       {contextMenu && menuFolder ? (
         <div
+          ref={contextMenuRef}
           className={styles.contextMenu}
           role="menu"
           style={{ left: Math.min(contextMenu.x, window.innerWidth - 200), top: Math.min(contextMenu.y, window.innerHeight - 180) }}

@@ -2,8 +2,8 @@
   height: 100vh;
   display: flex;
   flex-direction: column;
-  background: var(--bg);
-  padding: 14px;
+  background: var(--ambient-glow), var(--bg);
+  padding: 16px;
   gap: 10px;
 }
 
@@ -13,11 +13,11 @@
   flex-direction: column;
   min-height: 0;
   background: var(--surface);
-  border: 1px solid var(--border);
+  border: 1px solid var(--border-strong);
   border-radius: var(--radius-dialog);
   box-shadow: var(--shadow-md);
-  padding: 16px;
-  gap: 12px;
+  padding: 18px 20px;
+  gap: 14px;
 }
 
 .body {
@@ -25,7 +25,7 @@
   overflow: auto;
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 12px;
   min-height: 0;
 }
 
@@ -34,6 +34,8 @@
   align-items: center;
   gap: 8px;
   flex-wrap: wrap;
+  padding-top: 10px;
+  border-top: 1px solid var(--border);
 }
 
 .vaultLinkRow {

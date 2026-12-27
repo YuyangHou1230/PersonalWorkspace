@@ -76,21 +76,7 @@ export function TagInput({ value, onChange, available, id, ariaLabel, placeholde
   };
 
   return (
-    <div
-      ref={rootRef}
-      style={{
-        position: 'relative',
-        display: 'flex',
-        flexWrap: 'wrap',
-        alignItems: 'center',
-        gap: 4,
-        minHeight: 32,
-        padding: '3px 6px',
-        border: '1px solid var(--border)',
-        borderRadius: 'var(--radius-sm)',
-        background: 'var(--surface)',
-      }}
-    >
+    <div ref={rootRef} className="tag-input-box">
       {selectedNames.map((tag) => (
         <span key={tag.id} className="chip">
           {tag.name}

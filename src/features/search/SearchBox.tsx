@@ -72,16 +72,25 @@ export function SearchBox() {
   };
 
   return (
-    <div ref={rootRef} style={{ position: 'relative', width: 'min(420px, 42vw)' }}>
+    <div ref={rootRef} style={{ position: 'relative', width: 'min(440px, 44vw)' }}>
       <SearchIcon
         size={14}
         aria-hidden="true"
-        style={{ position: 'absolute', left: 9, top: '50%', transform: 'translateY(-50%)', color: 'var(--text-muted)' }}
+        style={{ position: 'absolute', left: 11, top: '50%', transform: 'translateY(-50%)', color: 'var(--text-faint)', pointerEvents: 'none' }}
       />
       <input
         ref={inputRef}
         className="input"
-        style={{ paddingLeft: 28, height: 30, minHeight: 30 }}
+        style={{
+          paddingLeft: 32,
+          paddingRight: value ? 10 : 54,
+          height: 34,
+          minHeight: 34,
+          borderRadius: 'var(--radius-md)',
+          background: focused ? 'var(--surface)' : 'var(--surface-2)',
+          borderColor: focused ? 'var(--primary)' : 'var(--border)',
+          boxShadow: focused ? '0 0 0 3px var(--primary-ring)' : 'none',
+        }}
         type="search"
         value={value}
         placeholder={t('topbar.searchPlaceholder')}
@@ -99,6 +108,15 @@ export function SearchBox() {
           }
         }}
       />
+      {!value && !focused ? (
+        <span
+          className="kbd"
+          aria-hidden="true"
+          style={{ position: 'absolute', right: 8, top: '50%', transform: 'translateY(-50%)', pointerEvents: 'none' }}
+        >
+          Ctrl+K
+        </span>
+      ) : null}
       {showDropdown ? (
         <div
           className="popover-content"

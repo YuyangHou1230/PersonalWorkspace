@@ -77,16 +77,16 @@ export function NoteVersionDrawer({ noteId, currentBodyMd, onClose, onRestored, 
     <aside
       aria-label={t('notes.versionHistoryTitle')}
       style={{
-        width: 380,
+        width: 384,
         flex: 'none',
         borderLeft: '1px solid var(--border)',
-        background: 'var(--surface)',
+        background: 'var(--surface-2)',
         display: 'flex',
         flexDirection: 'column',
         minHeight: 0,
       }}
     >
-      <div className="row" style={{ padding: '10px 12px', borderBottom: '1px solid var(--border)' }}>
+      <div className="row" style={{ padding: '12px 14px', borderBottom: '1px solid var(--border)', background: 'var(--surface)' }}>
         <div className="strong" style={{ flex: 1 }}>
           {t('notes.versionHistoryTitle')}
         </div>

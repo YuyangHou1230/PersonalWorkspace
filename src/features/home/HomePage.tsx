@@ -6,7 +6,6 @@ import {
   KeyRound,
   Lock,
   Package,
-  Plus,
   Star,
 } from 'lucide-react';
 import { useState } from 'react';
@@ -200,28 +199,36 @@ export function HomePage() {
   return (
     <div className="page">
       <h1 className="sr-only">{t('nav.home')}</h1>
-      <div className="stack" style={{ gap: 16 }}>
+      <div className={styles.container}>
         <section className="panel">
           <div className="section-title">{t('home.quickAdd')}</div>
-          <div className={styles.quickRow}>
-            <button type="button" className="btn" onClick={() => navigate('/notes?new=1')}>
-              <Plus size={14} aria-hidden="true" />
-              {t('home.quickNote')}
+          <div className={styles.quickGrid}>
+            <button type="button" className={styles.quickTile} onClick={() => navigate('/notes?new=1')}>
+              <span className={styles.quickIcon} aria-hidden="true">
+                <FileText size={16} />
+              </span>
+              <span className="truncate">{t('home.quickNote')}</span>
             </button>
-            <button type="button" className="btn" onClick={() => navigate('/software/new')}>
-              <AppWindow size={14} aria-hidden="true" />
-              {t('home.quickSoftware')}
+            <button type="button" className={styles.quickTile} onClick={() => navigate('/software/new')}>
+              <span className={`${styles.quickIcon} ${styles.quickIconSoftware}`} aria-hidden="true">
+                <AppWindow size={16} />
+              </span>
+              <span className="truncate">{t('home.quickSoftware')}</span>
             </button>
-            <button type="button" className="btn" onClick={openNewAccount}>
-              <KeyRound size={14} aria-hidden="true" />
-              {t('home.quickAccount')}
+            <button type="button" className={styles.quickTile} onClick={openNewAccount}>
+              <span className={`${styles.quickIcon} ${styles.quickIconVault}`} aria-hidden="true">
+                <KeyRound size={16} />
+              </span>
+              <span className="truncate">{t('home.quickAccount')}</span>
             </button>
-            <button type="button" className="btn" onClick={() => void pasteFromClipboard()}>
-              <ClipboardPaste size={14} aria-hidden="true" />
-              {t('home.quickPaste')}
+            <button type="button" className={styles.quickTile} onClick={() => void pasteFromClipboard()}>
+              <span className={`${styles.quickIcon} ${styles.quickIconPaste}`} aria-hidden="true">
+                <ClipboardPaste size={16} />
+              </span>
+              <span className="truncate">{t('home.quickPaste')}</span>
             </button>
-            <span className="small faint">{t('home.pasteHint')}</span>
           </div>
+          <div className={`small faint ${styles.quickHintRow}`}>{t('home.pasteHint')}</div>
         </section>
 
         {coreError ? (
@@ -312,21 +319,23 @@ export function HomePage() {
               {recent.length === 0 ? (
                 <div className="small muted">{t('home.recentEmpty')}</div>
               ) : (
-                recent.map((item) => (
-                  <button
-                    key={`${item.type}-${item.id}`}
-                    type="button"
-                    className={styles.rowItem}
-                    onClick={() => navigate(itemRoute(item.type, item.id))}
-                  >
-                    <span style={{ color: 'var(--text-muted)' }}>{iconForType(item.type)}</span>
-                    <span className="truncate" style={{ flex: 1 }}>
-                      {item.title}
-                    </span>
-                    <AiMark editedAt={item.aiEditedAt} feature={item.aiFeature} />
-                    <span className="small faint">{formatRelativeTime(item.updatedAt)}</span>
-                  </button>
-                ))
+                <div className={styles.rowList}>
+                  {recent.map((item) => (
+                    <button
+                      key={`${item.type}-${item.id}`}
+                      type="button"
+                      className={styles.rowItem}
+                      onClick={() => navigate(itemRoute(item.type, item.id))}
+                    >
+                      <span className={styles.rowIcon}>{iconForType(item.type)}</span>
+                      <span className="truncate" style={{ flex: 1 }}>
+                        {item.title}
+                      </span>
+                      <AiMark editedAt={item.aiEditedAt} feature={item.aiFeature} />
+                      <span className="small faint">{formatRelativeTime(item.updatedAt)}</span>
+                    </button>
+                  ))}
+                </div>
               )}
             </section>
           </div>

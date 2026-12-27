@@ -31,6 +31,10 @@ pub trait AiTransport: Send + Sync {
         messages: &[AiMessageDto],
         purpose: &str,
     ) -> ApiResult<String>;
+
+    fn list_models(&self, _base_url: &str, _api_key: Option<&str>) -> ApiResult<Vec<String>> {
+        Err(ApiError::from_code("AI_PROVIDER_ERROR"))
+    }
 }
 
 pub struct VaultSession {

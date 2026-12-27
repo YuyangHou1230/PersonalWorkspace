@@ -137,35 +137,36 @@ export function SearchPage() {
 
   return (
     <div className="page">
-      <h1 className="sr-only">{t('search.title')}</h1>
-      <div className="row" style={{ marginBottom: 12, gap: 8 }}>
-        <div style={{ position: 'relative', flex: 1, maxWidth: 620 }}>
-          <SearchIcon
-            size={14}
-            aria-hidden="true"
-            style={{ position: 'absolute', left: 10, top: '50%', transform: 'translateY(-50%)', color: 'var(--text-muted)' }}
-          />
-          <input
-            className="input"
-            style={{ paddingLeft: 30 }}
-            value={inputValue}
-            placeholder={t('search.placeholder')}
-            aria-label={t('search.inputLabel')}
-            onChange={(event) => setInputValue(event.target.value)}
-            onKeyDown={(event) => {
-              if (event.key === 'Enter') {
-                event.preventDefault();
-                updateParam('q', inputValue.trim() || null);
-              }
-            }}
-          />
+      <div style={{ maxWidth: 1180, margin: '0 auto' }}>
+        <h1 className="sr-only">{t('search.title')}</h1>
+        <div className="row" style={{ marginBottom: 16, gap: 10 }}>
+          <div style={{ position: 'relative', flex: 1, maxWidth: 640 }}>
+            <SearchIcon
+              size={15}
+              aria-hidden="true"
+              style={{ position: 'absolute', left: 12, top: '50%', transform: 'translateY(-50%)', color: 'var(--text-faint)', pointerEvents: 'none' }}
+            />
+            <input
+              className="input"
+              style={{ paddingLeft: 34, height: 38, borderRadius: 'var(--radius-md)' }}
+              value={inputValue}
+              placeholder={t('search.placeholder')}
+              aria-label={t('search.inputLabel')}
+              onChange={(event) => setInputValue(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.key === 'Enter') {
+                  event.preventDefault();
+                  updateParam('q', inputValue.trim() || null);
+                }
+              }}
+            />
+          </div>
+          <button type="button" className="btn btn-primary" style={{ minHeight: 38, padding: '0 18px' }} onClick={() => updateParam('q', inputValue.trim() || null)}>
+            {t('search.submit')}
+          </button>
         </div>
-        <button type="button" className="btn btn-primary" onClick={() => updateParam('q', inputValue.trim() || null)}>
-          {t('search.submit')}
-        </button>
-      </div>
 
-      <div style={{ display: 'grid', gridTemplateColumns: '220px minmax(0, 1fr)', gap: 16, alignItems: 'start' }}>
+        <div style={{ display: 'grid', gridTemplateColumns: '236px minmax(0, 1fr)', gap: 20, alignItems: 'start' }}>
         <aside className="panel" aria-label={t('search.filters')} style={{ position: 'sticky', top: 0 }}>
           <div className="row" style={{ justifyContent: 'space-between', marginBottom: 8 }}>
             <span className="section-title" style={{ margin: 0 }}>
@@ -276,13 +277,13 @@ export function SearchPage() {
               {groups.map((group) => (
                 <div key={group.type}>
                   <div className="section-title">{t(`search.group.${group.type}`)}</div>
-                  <div className="stack" style={{ gap: 6 }}>
+                  <div className="stack" style={{ gap: 8 }}>
                     {group.hits.map((hit) => (
                       <button
                         key={`${hit.type}-${hit.id}`}
                         type="button"
-                        className="card card-pad"
-                        style={{ textAlign: 'left', cursor: 'pointer', display: 'flex', flexDirection: 'column', gap: 4 }}
+                        className="card card-pad card-interactive"
+                        style={{ textAlign: 'left', cursor: 'pointer', display: 'flex', flexDirection: 'column', gap: 6 }}
                         onClick={() => navigate(itemRoute(hit.type, hit.id))}
                       >
                         <div className="row" style={{ justifyContent: 'space-between', gap: 8 }}>
@@ -328,6 +329,7 @@ export function SearchPage() {
             </div>
           ) : null}
         </section>
+        </div>
       </div>
     </div>
   );

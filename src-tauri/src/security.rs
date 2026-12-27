@@ -334,6 +334,18 @@ pub fn secret_store_path(secrets_dir: &Path) -> std::path::PathBuf {
     secrets_dir.join("ai_provider.bin")
 }
 
+fn provider_secret_store_path(secrets_dir: &Path, provider_id: &str) -> ApiResult<std::path::PathBuf> {
+    if provider_id.is_empty()
+        || provider_id.len() > 64
+        || !provider_id
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+    {
+        return Err(ApiError::validation("提供方标识不合法"));
+    }
+    Ok(secrets_dir.join(format!("ai_provider_{}.bin", provider_id)))
+}
+
 pub struct StoredAiKey {
     /// API origin (scheme + host + port) the key was stored for. `None` only
     /// for legacy key files written before host binding existed.
@@ -406,6 +418,58 @@ pub fn load_ai_key(secrets_dir: &Path) -> Option<StoredAiKey> {
 
 pub fn delete_ai_key(secrets_dir: &Path) -> ApiResult<()> {
     let target = secret_store_path(secrets_dir);
+    match std::fs::remove_file(target) {
+        Ok(_) => Ok(()),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(_) => Err(ApiError::from_code("AI_API_KEY_STORE_FAILED")),
+    }
+}
+
+pub fn save_ai_provider_key(
+    secrets_dir: &Path,
+    provider_id: &str,
+    origin: &str,
+    api_key: &str,
+) -> ApiResult<()> {
+    if api_key.is_empty() {
+        return Err(ApiError::from_code("AI_API_KEY_STORE_FAILED"));
+    }
+    let target = provider_secret_store_path(secrets_dir, provider_id)?;
+    std::fs::create_dir_all(secrets_dir).map_err(|_| ApiError::from_code("AI_API_KEY_STORE_FAILED"))?;
+    let payload = Zeroizing::new(
+        serde_json::to_vec(&AiKeyEnvelope { origin, api_key })
+            .map_err(|_| ApiError::from_code("AI_API_KEY_STORE_FAILED"))?,
+    );
+    let protected = platform::dpapi_protect(payload.as_slice())
+        .map_err(|_| ApiError::from_code("AI_API_KEY_STORE_FAILED"))?;
+    let tmp = secrets_dir.join(format!(".ai-pkey-{}.tmp", crate::domain::new_id()));
+    std::fs::write(&tmp, &protected).map_err(|_| ApiError::from_code("AI_API_KEY_STORE_FAILED"))?;
+    std::fs::rename(&tmp, &target).map_err(|_| {
+        let _ = std::fs::remove_file(&tmp);
+        ApiError::from_code("AI_API_KEY_STORE_FAILED")
+    })?;
+    Ok(())
+}
+
+pub fn load_ai_provider_key(secrets_dir: &Path, provider_id: &str) -> Option<StoredAiKey> {
+    let target = provider_secret_store_path(secrets_dir, provider_id).ok()?;
+    let data = std::fs::read(target).ok()?;
+    let plain = Zeroizing::new(platform::dpapi_unprotect(&data).ok()?);
+    let text = Zeroizing::new(std::str::from_utf8(plain.as_slice()).ok()?.to_string());
+    let value = serde_json::from_str::<serde_json::Value>(&text).ok()?;
+    let api_key = value.get("apiKey").and_then(|v| v.as_str())?;
+    let origin = value
+        .get("origin")
+        .and_then(|v| v.as_str())
+        .map(|s| s.to_string());
+    Some(StoredAiKey {
+        origin,
+        key: Zeroizing::new(api_key.to_string()),
+    })
+}
+
+pub fn delete_ai_provider_key(secrets_dir: &Path, provider_id: &str) -> ApiResult<()> {
+    let target = provider_secret_store_path(secrets_dir, provider_id)?;
     match std::fs::remove_file(target) {
         Ok(_) => Ok(()),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),

@@ -4,7 +4,8 @@ import { KeyboardHint } from '@/components/KeyboardHint';
 import { SelectField } from '@/components/SelectField';
 import { t } from '@/i18n';
 import { acceleratorHasModifier, normalizeAccelerator } from '@/utils/shortcut';
-import { SettingRow, SettingSwitch, SectionError } from '../settingsUi';
+import { SettingGroup, SettingPageHeader, SettingRow, SettingSwitch, SectionError } from '../settingsUi';
+import styles from '../Settings.module.css';
 import { useSettingsData } from '../useSettingsData';
 
 export function GeneralSection() {
@@ -60,78 +61,82 @@ export function GeneralSection() {
   };
 
   return (
-    <div className="stack">
-      <h2 className="page-title">{t('settings.section.general')}</h2>
+    <div className="stack" style={{ gap: 20 }}>
+      <SettingPageHeader title={t('settings.section.general')} subtitle={t('settings.general.subtitle')} />
 
-      <SettingRow label={t('settings.general.theme')}>
-        <div style={{ width: 160 }}>
-          <SelectField
-            value={settings.theme}
-            onChange={(value) => updateSafe({ theme: value as typeof settings.theme })}
-            ariaLabel={t('settings.general.theme')}
-            options={[
-              { value: 'system', label: t('settings.general.theme.system') },
-              { value: 'light', label: t('settings.general.theme.light') },
-              { value: 'dark', label: t('settings.general.theme.dark') },
-            ]}
-          />
-        </div>
-      </SettingRow>
-
-      <SettingRow label={t('settings.general.language')}>
-        <div style={{ width: 200 }}>
-          <SelectField
-            value={settings.language}
-            onChange={(value) => updateSafe({ language: value as typeof settings.language })}
-            ariaLabel={t('settings.general.language')}
-            options={[
-              { value: 'zh-CN', label: t('settings.general.language.zhCN') },
-              { value: 'en-US', label: t('settings.general.language.enUS'), disabled: true },
-            ]}
-          />
-        </div>
-      </SettingRow>
-
-      <SettingRow label={t('settings.general.shortcut')} hint={t('settings.general.shortcutHint')}>
-        <div className="stack" style={{ gap: 6, alignItems: 'flex-end' }}>
-          <div className="row" style={{ gap: 6 }}>
-            <KeyboardHint keys={settings.captureShortcut} />
-            <button
-              type="button"
-              className="btn btn-sm"
-              disabled={saving}
-              onClick={() => {
-                setShortcutError(null);
-                setRecording((value) => !value);
-              }}
-            >
-              {recording ? t('settings.general.shortcutRecording') : t('settings.general.shortcutRecord')}
-            </button>
+      <SettingGroup title={t('settings.general.groupAppearance')}>
+        <SettingRow label={t('settings.general.theme')}>
+          <div className={styles.controlSelect}>
+            <SelectField
+              value={settings.theme}
+              onChange={(value) => updateSafe({ theme: value as typeof settings.theme })}
+              ariaLabel={t('settings.general.theme')}
+              options={[
+                { value: 'system', label: t('settings.general.theme.system') },
+                { value: 'light', label: t('settings.general.theme.light') },
+                { value: 'dark', label: t('settings.general.theme.dark') },
+              ]}
+            />
           </div>
-          {recording ? <div className="small muted">{t('settings.general.shortcutRecording')}</div> : null}
-          {shortcutError ? (
-            <div className="field-error" role="alert">
-              {shortcutError}
+        </SettingRow>
+
+        <SettingRow label={t('settings.general.language')}>
+          <div className={styles.controlSelect}>
+            <SelectField
+              value={settings.language}
+              onChange={(value) => updateSafe({ language: value as typeof settings.language })}
+              ariaLabel={t('settings.general.language')}
+              options={[
+                { value: 'zh-CN', label: t('settings.general.language.zhCN') },
+                { value: 'en-US', label: t('settings.general.language.enUS'), disabled: true },
+              ]}
+            />
+          </div>
+        </SettingRow>
+      </SettingGroup>
+
+      <SettingGroup title={t('settings.general.groupDesktop')}>
+        <SettingRow label={t('settings.general.shortcut')} hint={t('settings.general.shortcutHint')}>
+          <div className="stack" style={{ gap: 6, alignItems: 'flex-end' }}>
+            <div className="row" style={{ gap: 6 }}>
+              <KeyboardHint keys={settings.captureShortcut} />
+              <button
+                type="button"
+                className="btn btn-sm"
+                disabled={saving}
+                onClick={() => {
+                  setShortcutError(null);
+                  setRecording((value) => !value);
+                }}
+              >
+                {recording ? t('settings.general.shortcutRecording') : t('settings.general.shortcutRecord')}
+              </button>
             </div>
-          ) : null}
-        </div>
-      </SettingRow>
+            {recording ? <div className="small muted">{t('settings.general.shortcutRecording')}</div> : null}
+            {shortcutError ? (
+              <div className="field-error" role="alert">
+                {shortcutError}
+              </div>
+            ) : null}
+          </div>
+        </SettingRow>
 
-      <SettingRow label={t('settings.general.launchAtStartup')}>
-        <SettingSwitch
-          checked={settings.launchAtStartup}
-          onChange={(checked) => updateSafe({ launchAtStartup: checked })}
-          ariaLabel={t('settings.general.launchAtStartup')}
-        />
-      </SettingRow>
+        <SettingRow label={t('settings.general.launchAtStartup')}>
+          <SettingSwitch
+            checked={settings.launchAtStartup}
+            onChange={(checked) => updateSafe({ launchAtStartup: checked })}
+            ariaLabel={t('settings.general.launchAtStartup')}
+          />
+        </SettingRow>
 
-      <SettingRow label={t('settings.general.minimizeToTray')}>
-        <SettingSwitch
-          checked={settings.minimizeToTrayOnClose}
-          onChange={(checked) => updateSafe({ minimizeToTrayOnClose: checked })}
-          ariaLabel={t('settings.general.minimizeToTray')}
-        />
-      </SettingRow>
+        <SettingRow label={t('settings.general.minimizeToTray')}>
+          <SettingSwitch
+            checked={settings.minimizeToTrayOnClose}
+            onChange={(checked) => updateSafe({ minimizeToTrayOnClose: checked })}
+            ariaLabel={t('settings.general.minimizeToTray')}
+          />
+        </SettingRow>
+      </SettingGroup>
 
       {saveError ? (
         <div className="banner banner-danger" role="alert">

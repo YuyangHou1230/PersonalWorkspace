@@ -9,7 +9,8 @@ import { t } from '@/i18n';
 import { useUiStore } from '@/stores/ui';
 import { useVaultStore } from '@/stores/vault';
 import { resetCopyNoticeDismissed } from '@/features/vault/copyNotice';
-import { SettingRow, SettingSwitch, SectionError } from '../settingsUi';
+import { SettingGroup, SettingPageHeader, SettingRow, SettingSwitch, SectionError } from '../settingsUi';
+import styles from '../Settings.module.css';
 import { useSettingsData } from '../useSettingsData';
 
 export function VaultSettingsSection() {
@@ -33,64 +34,66 @@ export function VaultSettingsSection() {
   };
 
   return (
-    <div className="stack">
-      <h2 className="page-title">{t('settings.section.vault')}</h2>
+    <div className="stack" style={{ gap: 20 }}>
+      <SettingPageHeader title={t('settings.section.vault')} subtitle={t('settings.vault.subtitle')} />
 
-      <SettingRow label={t('settings.vault.autoLock')} hint={t('settings.vault.autoLockHint')}>
-        <div style={{ width: 140 }}>
-          <SelectField
-            value={String(settings.autoLockMinutes)}
-            onChange={(value) =>
-              updateSafe({ autoLockMinutes: Number(value) as typeof settings.autoLockMinutes })
-            }
-            ariaLabel={t('settings.vault.autoLock')}
-            options={[1, 5, 10, 15].map((minutes) => ({
-              value: String(minutes),
-              label: t('settings.vault.autoLockMinutes', { minutes }),
-            }))}
+      <SettingGroup title={t('settings.vault.groupSecurity')}>
+        <SettingRow label={t('settings.vault.autoLock')} hint={t('settings.vault.autoLockHint')}>
+          <div className={styles.controlSelect}>
+            <SelectField
+              value={String(settings.autoLockMinutes)}
+              onChange={(value) =>
+                updateSafe({ autoLockMinutes: Number(value) as typeof settings.autoLockMinutes })
+              }
+              ariaLabel={t('settings.vault.autoLock')}
+              options={[1, 5, 10, 15].map((minutes) => ({
+                value: String(minutes),
+                label: t('settings.vault.autoLockMinutes', { minutes }),
+              }))}
+            />
+          </div>
+        </SettingRow>
+
+        <SettingRow label={t('settings.vault.lockOnScreenLock')} hint={t('settings.vault.lockOnScreenLockFixed')}>
+          <SettingSwitch
+            checked={settings.lockOnScreenLock}
+            onChange={() => undefined}
+            ariaLabel={t('settings.vault.lockOnScreenLock')}
+            disabled
           />
-        </div>
-      </SettingRow>
+        </SettingRow>
 
-      <SettingRow label={t('settings.vault.lockOnScreenLock')} hint={t('settings.vault.lockOnScreenLockFixed')}>
-        <SettingSwitch
-          checked={settings.lockOnScreenLock}
-          onChange={() => undefined}
-          ariaLabel={t('settings.vault.lockOnScreenLock')}
-          disabled
-        />
-      </SettingRow>
+        <SettingRow label={t('settings.vault.copyNotice')} hint={t('settings.vault.copyNoticeHint')}>
+          <SettingSwitch
+            checked={settings.copyClearNoticeEnabled}
+            onChange={(checked) => {
+              if (checked) resetCopyNoticeDismissed();
+              updateSafe({ copyClearNoticeEnabled: checked });
+            }}
+            ariaLabel={t('settings.vault.copyNotice')}
+          />
+        </SettingRow>
+      </SettingGroup>
 
-      <SettingRow label={t('settings.vault.copyNotice')} hint={t('settings.vault.copyNoticeHint')}>
-        <SettingSwitch
-          checked={settings.copyClearNoticeEnabled}
-          onChange={(checked) => {
-            if (checked) resetCopyNoticeDismissed();
-            updateSafe({ copyClearNoticeEnabled: checked });
-          }}
-          ariaLabel={t('settings.vault.copyNotice')}
-        />
-      </SettingRow>
+      <SettingGroup title={t('settings.vault.groupPassword')}>
+        <SettingRow label={t('settings.vault.changePassword')} hint={t('settings.vault.changeRiskWarning')}>
+          <button
+            type="button"
+            className="btn"
+            onClick={() => {
+              if (locked) useUiStore.getState().openUnlockDialog(t('settings.vault.unlockRequired'));
+              else setChangeOpen(true);
+            }}
+          >
+            {t('settings.vault.changePassword')}
+          </button>
+        </SettingRow>
+      </SettingGroup>
 
-      <SettingRow label={t('settings.vault.changePassword')} hint={t('settings.vault.changeRiskWarning')}>
-        <button
-          type="button"
-          className="btn"
-          onClick={() => {
-            if (locked) useUiStore.getState().openUnlockDialog(t('settings.vault.unlockRequired'));
-            else setChangeOpen(true);
-          }}
-        >
-          {t('settings.vault.changePassword')}
-        </button>
-      </SettingRow>
-
-      <section className="panel">
+      <div className="banner banner-warning" style={{ alignItems: 'flex-start', flexDirection: 'column', gap: 4 }}>
         <div className="strong">{t('settings.vault.lostTitle')}</div>
-        <div className="small muted" style={{ marginTop: 4 }}>
-          {t('settings.vault.lostBody')}
-        </div>
-      </section>
+        <div className="small muted">{t('settings.vault.lostBody')}</div>
+      </div>
 
       <ChangePasswordDialog open={changeOpen} onOpenChange={setChangeOpen} />
     </div>
