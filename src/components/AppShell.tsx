@@ -23,6 +23,7 @@ import { AiSidebar } from '@/features/ai/AiSidebar';
 import { SearchBox } from '@/features/search/SearchBox';
 import { NativeMobileBridge } from '@/features/shell/NativeMobileBridge';
 import { VaultEventBridge } from '@/features/shell/VaultEventBridge';
+import { ReminderEngine } from '@/features/tasks/ReminderEngine';
 import { queryKeys } from '@/hooks/queryKeys';
 import { t } from '@/i18n';
 import { useUiStore, type GlobalSaveStatus } from '@/stores/ui';
@@ -278,6 +279,7 @@ export function AppShell() {
     <div className={styles.shell}>
       <VaultEventBridge />
       <NativeMobileBridge />
+      <ReminderEngine />
       <aside className={`${styles.sidebar} ${collapsed ? styles.sidebarCollapsed : ''}`} aria-label={t('nav.mainNav')}>
         <div className={styles.brand}>
           <span className={styles.brandMark} aria-hidden="true">

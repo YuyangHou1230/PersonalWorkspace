@@ -1484,7 +1484,7 @@ export interface ApiClient {
 
   taskList(request?: TaskListRequest): Promise<TaskListResult>;
   taskCreate(request: TaskCreateRequest): Promise<{ task: TaskItem }>;
-  taskUpdate(request: TaskUpdateRequest): Promise<{ task: TaskItem }>;
+  taskUpdate(request: TaskUpdateRequest): Promise<{ task: TaskItem; nextTask?: TaskItem }>;
   taskDelete(request: TaskDeleteRequest): Promise<OkResult>;
 
   agentList(): Promise<AgentListResult>;

@@ -55,6 +55,27 @@ function safeParseJson(raw, fallback) {
   }
 }
 
+function advanceRecurrenceIso(isoStr, repeat) {
+  if (!repeat || repeat === 'none') return null;
+  const base = isoStr ? new Date(isoStr) : new Date();
+  if (Number.isNaN(base.getTime())) return null;
+  const next = new Date(base.getTime());
+  if (repeat === 'daily') {
+    next.setDate(next.getDate() + 1);
+  } else if (repeat === 'weekly') {
+    next.setDate(next.getDate() + 7);
+  } else if (repeat === 'monthly') {
+    const origDay = next.getDate();
+    next.setDate(1);
+    next.setMonth(next.getMonth() + 1);
+    const daysInTargetMonth = new Date(next.getFullYear(), next.getMonth() + 1, 0).getDate();
+    next.setDate(Math.min(origDay, daysInTargetMonth));
+  } else {
+    return null;
+  }
+  return next.toISOString();
+}
+
 export function createWorkspaceService({ dataDir }) {
   const { db, dbPath } = openWorkspaceDb(dataDir);
   const serverKey = loadOrCreateServerKey(dataDir);
@@ -2005,6 +2026,12 @@ export function createWorkspaceService({ dataDir }) {
       if (!row) throw new ServerApiError('NOT_FOUND', '未找到该待办', false, 404);
       const now = nowIso();
       const nextStatus = req.status ?? row.status;
+      const nextRepeat = req.repeat ?? row.repeat_rule ?? 'none';
+      const nextTitle = req.title !== undefined ? String(req.title).trim() || row.title : row.title;
+      const nextNotes = req.notes !== undefined ? req.notes : row.notes;
+      const nextPriority = req.priority ?? row.priority;
+      const nextDue = req.dueAt !== undefined ? req.dueAt : row.due_at;
+      const nextRemind = req.remindAt !== undefined ? req.remindAt : row.remind_at;
       const completedAt =
         nextStatus === 'done'
           ? row.completed_at ?? now
@@ -2014,19 +2041,47 @@ export function createWorkspaceService({ dataDir }) {
       db.prepare(
         `UPDATE tasks SET title = ?, notes = ?, status = ?, priority = ?, due_at = ?, remind_at = ?, repeat_rule = ?, updated_at = ?, completed_at = ? WHERE id = ?`,
       ).run(
-        req.title !== undefined ? String(req.title).trim() || row.title : row.title,
-        req.notes !== undefined ? req.notes : row.notes,
+        nextTitle,
+        nextNotes,
         nextStatus,
-        req.priority ?? row.priority,
-        req.dueAt !== undefined ? req.dueAt : row.due_at,
-        req.remindAt !== undefined ? req.remindAt : row.remind_at,
-        req.repeat ?? row.repeat_rule,
+        nextPriority,
+        nextDue,
+        nextRemind,
+        nextRepeat,
         now,
         completedAt,
         req.id,
       );
       const updated = db.prepare('SELECT * FROM tasks WHERE id = ?').get(req.id);
-      return { task: mapTaskRow(updated) };
+
+      // Auto-renew recurring tasks when transitioning from todo -> done
+      let nextTask = null;
+      if (row.status !== 'done' && nextStatus === 'done' && nextRepeat !== 'none') {
+        const renewedId = randomId('task');
+        const renewedDue = advanceRecurrenceIso(nextDue, nextRepeat);
+        const renewedRemind = nextRemind ? advanceRecurrenceIso(nextRemind, nextRepeat) : renewedDue;
+        db.prepare(
+          `INSERT INTO tasks(id, title, notes, status, priority, due_at, remind_at, repeat_rule, source_json, linked_item_id, linked_item_type, created_at, updated_at)
+           VALUES(?, ?, ?, 'todo', ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        ).run(
+          renewedId,
+          nextTitle,
+          nextNotes ?? null,
+          nextPriority,
+          renewedDue,
+          renewedRemind,
+          nextRepeat,
+          row.source_json,
+          row.linked_item_id ?? null,
+          row.linked_item_type ?? null,
+          now,
+          now,
+        );
+        const renewedRow = db.prepare('SELECT * FROM tasks WHERE id = ?').get(renewedId);
+        nextTask = mapTaskRow(renewedRow);
+      }
+
+      return { task: mapTaskRow(updated), ...(nextTask ? { nextTask } : {}) };
     },
 
     taskDelete(req = {}) {

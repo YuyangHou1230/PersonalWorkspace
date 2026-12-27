@@ -236,6 +236,26 @@ test('AI workspace lookup tools enforce privacy boundary and stream multi-round 
     assert.equal(overviewRes.result.recentNotes.length, 1);
     assert.equal(overviewRes.result.recentSoftware.length, 1);
 
+    // Recurring task auto-renewal (daily + monthly end-of-month clamping + no duplicate renewal)
+    const monthly = svc.handlers.taskCreate({
+      title: '月底提交费用报表',
+      priority: 'high',
+      dueAt: '2026-01-31T09:00:00.000Z',
+      remindAt: '2026-01-31T08:30:00.000Z',
+      repeat: 'monthly',
+    });
+    const completedMonthly = svc.handlers.taskUpdate({ id: monthly.task.id, status: 'done' });
+    assert.equal(completedMonthly.task.status, 'done');
+    assert.ok(completedMonthly.nextTask, 'Completing recurring task must spawn next occurrence');
+    assert.equal(completedMonthly.nextTask.status, 'todo');
+    assert.equal(completedMonthly.nextTask.repeat, 'monthly');
+    assert.equal(completedMonthly.nextTask.dueAt, '2026-02-28T09:00:00.000Z');
+    assert.equal(completedMonthly.nextTask.remindAt, '2026-02-28T08:30:00.000Z');
+
+    // Re-saving an already-done recurring task must NOT create another duplicate
+    const reUpdated = svc.handlers.taskUpdate({ id: monthly.task.id, notes: '已归档' });
+    assert.equal(reUpdated.nextTask, undefined);
+
     // Configure local upstream provider (http://127.0.0.1:<port>/v1)
     svc.handlers.aiProviderUpsert({
       providerName: 'LocalMock',

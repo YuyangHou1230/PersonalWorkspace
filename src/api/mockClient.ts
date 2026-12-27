@@ -3525,6 +3525,7 @@ export const mockClient: ApiClient = {
     await sleep();
     const task = mockTasks.find((tItem) => tItem.id === request.id);
     if (!task) fail('NOT_FOUND', false);
+    const prevStatus = task.status;
     const now = new Date().toISOString();
     if (request.title !== undefined) task.title = request.title.trim() || task.title;
     if (request.notes !== undefined) task.notes = request.notes;
@@ -3537,7 +3538,38 @@ export const mockClient: ApiClient = {
       task.completedAt = request.status === 'done' ? now : null;
     }
     task.updatedAt = now;
-    return { task: { ...task } };
+
+    let nextTask: TaskItem | undefined;
+    if (prevStatus !== 'done' && task.status === 'done' && task.repeat !== 'none') {
+      const advance = (iso?: string | null): string | null => {
+        const d = iso ? new Date(iso) : new Date();
+        if (Number.isNaN(d.getTime())) return null;
+        if (task.repeat === 'daily') d.setDate(d.getDate() + 1);
+        else if (task.repeat === 'weekly') d.setDate(d.getDate() + 7);
+        else if (task.repeat === 'monthly') {
+          const orig = d.getDate();
+          d.setDate(1);
+          d.setMonth(d.getMonth() + 1);
+          const maxDay = new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate();
+          d.setDate(Math.min(orig, maxDay));
+        }
+        return d.toISOString();
+      };
+      const renewedDue = advance(task.dueAt);
+      const renewedRemind = task.remindAt ? advance(task.remindAt) : renewedDue;
+      nextTask = {
+        ...task,
+        id: nextId('task'),
+        status: 'todo',
+        dueAt: renewedDue,
+        remindAt: renewedRemind,
+        createdAt: now,
+        updatedAt: now,
+        completedAt: null,
+      };
+      mockTasks.unshift(nextTask);
+    }
+    return { task: { ...task }, ...(nextTask ? { nextTask: { ...nextTask } } : {}) };
   },
 
   async taskDelete(request) {

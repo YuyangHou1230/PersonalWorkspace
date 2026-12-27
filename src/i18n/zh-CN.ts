@@ -1546,11 +1546,25 @@ const zhCN: Record<string, string> = {
   'tasks.savedToast': '已更新待办',
   'tasks.deletedToast': '已删除待办',
   'tasks.completedToast': '已完成该待办',
+  'tasks.renewedToast': '已完成，已自动生成下一期重复待办（{time}）',
   'tasks.editTitle': '编辑待办与提醒',
   'tasks.fieldTitle': '标题',
   'tasks.fieldNotes': '备注',
   'tasks.fieldDue': '截止时间',
   'tasks.fieldRemind': '提醒时间',
+
+  // Real due reminder notifications
+  'reminder.regionAria': '到期提醒通知',
+  'reminder.systemTitle': '个人工作台提醒',
+  'reminder.dueNow': '到期提醒',
+  'reminder.markDone': '标记完成',
+  'reminder.snooze15': '推迟 15 分钟',
+  'reminder.snooze60': '推迟 1 小时',
+  'reminder.snoozedToast': '已推迟 {minutes} 分钟后再次提醒',
+  'reminder.enableNotify': '开启系统提醒通知',
+  'reminder.notifyEnabled': '系统提醒已开启',
+  'reminder.permissionGranted': '已开启系统提醒通知',
+  'reminder.permissionDenied': '系统通知权限被拒绝，可在浏览器或手机系统设置中开启',
 
   // ---------------------------------------------------------------------
   // Conversational AI Assistant

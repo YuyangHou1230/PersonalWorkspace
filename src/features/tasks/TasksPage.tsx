@@ -1,7 +1,9 @@
+import { LocalNotifications } from '@capacitor/local-notifications';
 import * as Tabs from '@radix-ui/react-tabs';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   Bell,
+  BellRing,
   Calendar,
   CheckCircle2,
   Circle,
@@ -10,8 +12,9 @@ import {
   Repeat,
   Trash2,
 } from 'lucide-react';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { api, errorMessage } from '@/api/client';
+import { isCapacitorRuntime } from '@/api/events';
 import type { TaskItem, TaskPriority, TaskRepeat } from '@/api/types';
 import { SourceBadge } from '@/components/Badges';
 import { Dialog } from '@/components/Dialog';
@@ -74,6 +77,49 @@ export function TasksPage() {
   const [editRemind, setEditRemind] = useState('');
   const [editRepeat, setEditRepeat] = useState<TaskRepeat>('none');
   const [savingEdit, setSavingEdit] = useState(false);
+  const [notifPermission, setNotifPermission] = useState<'granted' | 'denied' | 'default' | 'unsupported'>(() => {
+    if (isCapacitorRuntime()) return 'default';
+    if (typeof window === 'undefined' || typeof Notification === 'undefined') return 'unsupported';
+    return Notification.permission;
+  });
+
+  useEffect(() => {
+    if (!isCapacitorRuntime()) return;
+    void LocalNotifications.checkPermissions()
+      .then((res) => {
+        if (res.display === 'granted') setNotifPermission('granted');
+        else if (res.display === 'denied') setNotifPermission('denied');
+        else setNotifPermission('default');
+      })
+      .catch(() => {
+        setNotifPermission('unsupported');
+      });
+  }, []);
+
+  const requestNotifications = async () => {
+    try {
+      if (isCapacitorRuntime()) {
+        const res = await LocalNotifications.requestPermissions();
+        const next = res.display === 'granted' ? 'granted' : 'denied';
+        setNotifPermission(next);
+        addToast({
+          kind: next === 'granted' ? 'success' : 'error',
+          message: next === 'granted' ? t('reminder.permissionGranted') : t('reminder.permissionDenied'),
+        });
+        return;
+      }
+      if (typeof Notification === 'undefined') return;
+      const perm = await Notification.requestPermission();
+      setNotifPermission(perm);
+      if (perm === 'granted') {
+        addToast({ kind: 'success', message: t('reminder.permissionGranted') });
+      } else if (perm === 'denied') {
+        addToast({ kind: 'error', message: t('reminder.permissionDenied') });
+      }
+    } catch {
+      addToast({ kind: 'error', message: t('reminder.permissionDenied') });
+    }
+  };
 
   const tasksQuery = useQuery({
     queryKey: queryKeys.tasks,
@@ -135,8 +181,14 @@ export function TasksPage() {
   const toggleStatus = async (task: TaskItem) => {
     try {
       const next = task.status === 'done' ? 'todo' : 'done';
-      await api.taskUpdate({ id: task.id, status: next });
+      const res = await api.taskUpdate({ id: task.id, status: next });
       await invalidate();
+      if (res.nextTask?.dueAt) {
+        addToast({
+          kind: 'success',
+          message: t('tasks.renewedToast', { time: formatDateTime(res.nextTask.dueAt) }),
+        });
+      }
     } catch (raw) {
       addToast({ kind: 'error', message: errorMessage(raw), persistent: true });
     }
@@ -192,9 +244,20 @@ export function TasksPage() {
       <div className={styles.container}>
         <h1 className="sr-only">{t('tasks.title')}</h1>
         <div className={styles.header}>
-          <div className="row" style={{ gap: 10 }}>
+          <div className="row" style={{ gap: 10, flexWrap: 'wrap' }}>
             <h2 className="page-title">{t('tasks.title')}</h2>
             <span className="badge badge-primary">{t('tasks.pendingCount', { count: todoCount })}</span>
+            {notifPermission === 'default' ? (
+              <button type="button" className="btn btn-sm" onClick={() => void requestNotifications()}>
+                <BellRing size={13} aria-hidden="true" />
+                {t('reminder.enableNotify')}
+              </button>
+            ) : notifPermission === 'granted' ? (
+              <span className="badge badge-muted">
+                <BellRing size={11} aria-hidden="true" />
+                {t('reminder.notifyEnabled')}
+              </span>
+            ) : null}
           </div>
 
           <Tabs.Root value={tab} onValueChange={(v) => setTab(v as TaskTab)}>
