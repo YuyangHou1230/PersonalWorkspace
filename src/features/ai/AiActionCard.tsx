@@ -7,13 +7,14 @@ import {
   FilePlus2,
   FileText,
   KeyRound,
+  Link2,
   ShieldCheck,
   Wand2,
 } from 'lucide-react';
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { api, errorMessage } from '@/api/client';
-import type { SoftwareStatus, SoftwareType, TaskPriority, TaskRepeat } from '@/api/types';
+import type { SoftwareStatus, SoftwareType, TaskPriority, TaskRepeat, TaskStatus } from '@/api/types';
 import { FolderSelect } from '@/components/FolderPicker';
 import { SecretInput } from '@/components/SecretInput';
 import { SelectField } from '@/components/SelectField';
@@ -50,7 +51,10 @@ export function AiActionCard({ entry, onDone }: AiActionCardProps) {
   if (proposal.kind === 'create_note') return <CreateNoteActionCard entry={entry} proposal={proposal} onDone={onDone} />;
   if (proposal.kind === 'append_note') return <AppendNoteActionCard entry={entry} proposal={proposal} onDone={onDone} />;
   if (proposal.kind === 'create_task') return <CreateTaskActionCard entry={entry} proposal={proposal} onDone={onDone} />;
+  if (proposal.kind === 'update_task') return <UpdateTaskActionCard entry={entry} proposal={proposal} onDone={onDone} />;
   if (proposal.kind === 'create_software') return <CreateSoftwareActionCard entry={entry} proposal={proposal} onDone={onDone} />;
+  if (proposal.kind === 'update_software') return <UpdateSoftwareActionCard entry={entry} proposal={proposal} onDone={onDone} />;
+  if (proposal.kind === 'link_items') return <LinkItemsActionCard entry={entry} proposal={proposal} onDone={onDone} />;
   return <SaveCredentialActionCard entry={entry} proposal={proposal} onDone={onDone} />;
 }
 
@@ -340,6 +344,7 @@ function CreateSoftwareActionCard({
   const addToast = useUiStore((state) => state.addToast);
   const [name, setName] = useState(proposal.name);
   const [website, setWebsite] = useState(proposal.website ?? '');
+  const [category, setCategory] = useState(proposal.category ?? '');
   const [purpose, setPurpose] = useState(proposal.purpose ?? '');
   const [softwareType, setSoftwareType] = useState<SoftwareType>(proposal.softwareType ?? 'desktop');
   const [status] = useState<SoftwareStatus>(proposal.status ?? 'want');
@@ -359,14 +364,20 @@ function CreateSoftwareActionCard({
     if (busy || !name.trim()) return;
     setBusy(true);
     try {
+      let tagIds: string[] = [];
+      if (proposal.tags && proposal.tags.length > 0) {
+        const ensured = await api.tagEnsure({ names: proposal.tags });
+        tagIds = ensured.tags.map((tag) => tag.id);
+      }
       const created = await api.softwareCreate({
         name: name.trim(),
         softwareType,
         website: website.trim() || undefined,
+        category: category.trim() || undefined,
         purpose: purpose.trim() || undefined,
         status,
-        platforms: ['windows'],
-        tagIds: [],
+        platforms: proposal.platforms && proposal.platforms.length > 0 ? proposal.platforms : ['windows'],
+        tagIds,
       });
       await queryClient.invalidateQueries({ queryKey: queryKeys.itemsRoot('software') });
       const route = `/software/${created.software.id}`;
@@ -399,11 +410,309 @@ function CreateSoftwareActionCard({
           ]}
         />
       </div>
-      <input className="input input-sm" value={website} placeholder={t('capture.softwareWebsitePlaceholder')} onChange={(e) => setWebsite(e.target.value)} />
-      <input className="input input-sm" value={purpose} placeholder={t('capture.softwarePurposePlaceholder')} onChange={(e) => setPurpose(e.target.value)} />
+      <div style={{ display: 'grid', gridTemplateColumns: '1fr 112px', gap: 6 }}>
+        <input className="input input-sm" value={website} placeholder={t('capture.softwareWebsitePlaceholder')} onChange={(e) => setWebsite(e.target.value)} />
+        <input className="input input-sm" value={category} placeholder={t('software.categoryPlaceholder')} onChange={(e) => setCategory(e.target.value)} />
+      </div>
+      <textarea
+        className="textarea"
+        style={{ minHeight: 56, fontSize: 12 }}
+        value={purpose}
+        placeholder={t('capture.softwarePurposePlaceholder')}
+        onChange={(e) => setPurpose(e.target.value)}
+      />
       <div className="row" style={{ justifyContent: 'flex-end' }}>
         <button type="button" className="btn btn-primary btn-sm" disabled={busy || !name.trim()} onClick={() => void commit()}>
           {t('aiChat.action.createSoftwareBtn')}
+        </button>
+      </div>
+    </div>
+  );
+}
+
+function UpdateSoftwareActionCard({
+  entry,
+  proposal,
+  onDone,
+}: {
+  entry: AiChatActionEntry;
+  proposal: Extract<AiChatActionEntry['proposal'], { kind: 'update_software' }>;
+  onDone: (id?: string, route?: string) => void;
+}) {
+  const queryClient = useQueryClient();
+  const addToast = useUiStore((state) => state.addToast);
+  const [name, setName] = useState(proposal.name ?? '');
+  const [category, setCategory] = useState(proposal.category ?? '');
+  const [purpose, setPurpose] = useState(proposal.purpose ?? '');
+  const [softwareType, setSoftwareType] = useState<SoftwareType>(proposal.softwareType ?? 'desktop');
+  const [status, setStatus] = useState<SoftwareStatus>(proposal.status ?? 'want');
+  const [busy, setBusy] = useState(false);
+
+  if (entry.status === 'done') {
+    return (
+      <DoneBanner
+        label={t('aiChat.action.softwareUpdated')}
+        linkLabel={t('aiChat.action.openSoftware')}
+        route={entry.createdRoute}
+      />
+    );
+  }
+
+  const commit = async () => {
+    if (busy) return;
+    setBusy(true);
+    try {
+      const current = (await api.softwareGet(proposal.id)).software;
+      let tagIds = current.tagIds;
+      if (proposal.tags && proposal.tags.length > 0) {
+        const ensured = await api.tagEnsure({ names: proposal.tags });
+        tagIds = Array.from(new Set([...current.tagIds, ...ensured.tags.map((tag) => tag.id)]));
+      }
+      await api.softwareUpdate({
+        id: proposal.id,
+        name: name.trim() || current.name,
+        softwareType: proposal.softwareType ? softwareType : current.softwareType || softwareType,
+        website: proposal.website ?? current.website,
+        category: category.trim() || current.category,
+        purpose: purpose.trim() || current.purpose,
+        pros: proposal.pros ?? current.pros,
+        cons: proposal.cons ?? current.cons,
+        platforms: proposal.platforms && proposal.platforms.length > 0 ? proposal.platforms : current.platforms,
+        status: proposal.status ? status : current.status,
+        tagIds,
+        version: current.version,
+      });
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: queryKeys.itemsRoot('software') }),
+        queryClient.invalidateQueries({ queryKey: queryKeys.software(proposal.id) }),
+      ]);
+      addToast({ kind: 'success', message: t('aiChat.action.softwareUpdated') });
+      onDone(proposal.id, `/software/${proposal.id}`);
+    } catch (raw) {
+      addToast({ kind: 'error', message: errorMessage(raw), persistent: true });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className={styles.actionCard} data-testid="ai-action-update-software">
+      <div className={styles.actionHead}>
+        <AppWindow size={14} color="var(--primary)" aria-hidden="true" />
+        <span className="strong">{t('aiChat.action.updateSoftware')}</span>
+      </div>
+      <div style={{ display: 'grid', gridTemplateColumns: '1fr 112px', gap: 6 }}>
+        <input
+          className="input input-sm"
+          value={name}
+          placeholder={t('capture.softwareNamePlaceholder')}
+          onChange={(e) => setName(e.target.value)}
+        />
+        <SelectField
+          value={softwareType}
+          onChange={(v) => setSoftwareType(v as SoftwareType)}
+          ariaLabel={t('software.filterType')}
+          options={[
+            { value: 'desktop', label: t('software.type.desktop') },
+            { value: 'web', label: t('software.type.web') },
+            { value: 'extension', label: t('software.type.extension') },
+            { value: 'ai', label: t('software.type.ai') },
+          ]}
+        />
+      </div>
+      <div style={{ display: 'grid', gridTemplateColumns: '1fr 112px', gap: 6 }}>
+        <input
+          className="input input-sm"
+          value={category}
+          placeholder={t('software.categoryPlaceholder')}
+          onChange={(e) => setCategory(e.target.value)}
+        />
+        <SelectField
+          value={status}
+          onChange={(v) => setStatus(v as SoftwareStatus)}
+          ariaLabel={t('software.filterStatus')}
+          options={[
+            { value: 'want', label: t('software.status.want') },
+            { value: 'using', label: t('software.status.using') },
+            { value: 'deprecated', label: t('software.status.deprecated') },
+          ]}
+        />
+      </div>
+      <textarea
+        className="textarea"
+        style={{ minHeight: 56, fontSize: 12 }}
+        value={purpose}
+        placeholder={t('capture.softwarePurposePlaceholder')}
+        onChange={(e) => setPurpose(e.target.value)}
+      />
+      <div className="row" style={{ justifyContent: 'flex-end' }}>
+        <button type="button" className="btn btn-primary btn-sm" disabled={busy} onClick={() => void commit()}>
+          {t('aiChat.action.updateSoftwareBtn')}
+        </button>
+      </div>
+    </div>
+  );
+}
+
+function UpdateTaskActionCard({
+  entry,
+  proposal,
+  onDone,
+}: {
+  entry: AiChatActionEntry;
+  proposal: Extract<AiChatActionEntry['proposal'], { kind: 'update_task' }>;
+  onDone: (id?: string, route?: string) => void;
+}) {
+  const queryClient = useQueryClient();
+  const addToast = useUiStore((state) => state.addToast);
+  const [title, setTitle] = useState(proposal.title ?? '');
+  const [status, setStatus] = useState<TaskStatus>(proposal.status ?? 'done');
+  const [priority, setPriority] = useState<TaskPriority>(proposal.priority ?? 'medium');
+  const [dueVal, setDueVal] = useState(toLocalInput(proposal.dueAt ?? proposal.remindAt));
+  const [busy, setBusy] = useState(false);
+
+  if (entry.status === 'done') {
+    return (
+      <DoneBanner
+        label={t('aiChat.action.taskUpdated')}
+        linkLabel={t('aiChat.action.openTasks')}
+        route="/tasks"
+      />
+    );
+  }
+
+  const commit = async () => {
+    if (busy) return;
+    setBusy(true);
+    try {
+      const isoTime = dueVal ? fromLocalInput(dueVal) : proposal.dueAt;
+      await api.taskUpdate({
+        id: proposal.id,
+        title: title.trim() || undefined,
+        status,
+        priority: proposal.priority ? priority : undefined,
+        dueAt: isoTime,
+        remindAt: isoTime,
+        repeat: proposal.repeat,
+        notes: proposal.notes,
+      });
+      await queryClient.invalidateQueries({ queryKey: queryKeys.tasks });
+      addToast({ kind: 'success', message: t('aiChat.action.taskUpdated') });
+      onDone(proposal.id, '/tasks');
+    } catch (raw) {
+      addToast({ kind: 'error', message: errorMessage(raw), persistent: true });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className={styles.actionCard} data-testid="ai-action-update-task">
+      <div className={styles.actionHead}>
+        <CheckSquare size={14} color="var(--success)" aria-hidden="true" />
+        <span className="strong">{t('aiChat.action.updateTask')}</span>
+      </div>
+      {title ? <input className="input input-sm" value={title} onChange={(e) => setTitle(e.target.value)} /> : null}
+      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 6 }}>
+        <SelectField
+          value={status}
+          onChange={(v) => setStatus(v as TaskStatus)}
+          ariaLabel={t('tasks.title')}
+          options={[
+            { value: 'done', label: t('tasks.tab.done') },
+            { value: 'todo', label: t('tasks.tab.todo') },
+          ]}
+        />
+        <SelectField
+          value={priority}
+          onChange={(v) => setPriority(v as TaskPriority)}
+          ariaLabel={t('tasks.priority')}
+          options={[
+            { value: 'high', label: t('tasks.priority.high') },
+            { value: 'medium', label: t('tasks.priority.medium') },
+            { value: 'low', label: t('tasks.priority.low') },
+          ]}
+        />
+      </div>
+      {proposal.dueAt !== undefined || proposal.remindAt !== undefined ? (
+        <input
+          type="datetime-local"
+          className="input input-sm"
+          value={dueVal}
+          aria-label={t('tasks.dueAndRemind')}
+          onChange={(e) => setDueVal(e.target.value)}
+        />
+      ) : null}
+      <div className="row" style={{ justifyContent: 'flex-end' }}>
+        <button type="button" className="btn btn-primary btn-sm" disabled={busy} onClick={() => void commit()}>
+          {status === 'done' ? t('aiChat.action.markTaskDoneBtn') : t('aiChat.action.updateTaskBtn')}
+        </button>
+      </div>
+    </div>
+  );
+}
+
+function LinkItemsActionCard({
+  entry,
+  proposal,
+  onDone,
+}: {
+  entry: AiChatActionEntry;
+  proposal: Extract<AiChatActionEntry['proposal'], { kind: 'link_items' }>;
+  onDone: (id?: string, route?: string) => void;
+}) {
+  const queryClient = useQueryClient();
+  const addToast = useUiStore((state) => state.addToast);
+  const [busy, setBusy] = useState(false);
+
+  if (entry.status === 'done') {
+    return (
+      <DoneBanner
+        label={t('aiChat.action.itemsLinked')}
+        linkLabel={t('aiChat.action.openSoftware')}
+        route={entry.createdRoute}
+      />
+    );
+  }
+
+  const commit = async () => {
+    if (busy) return;
+    setBusy(true);
+    try {
+      await api.linkAdd({ fromId: proposal.fromId, toId: proposal.toId, relation: 'note' });
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: queryKeys.links(proposal.fromId) }),
+        queryClient.invalidateQueries({ queryKey: queryKeys.links(proposal.toId) }),
+      ]);
+      const targetRoute = proposal.fromId.startsWith('sw-')
+        ? `/software/${proposal.fromId}`
+        : proposal.toId.startsWith('sw-')
+          ? `/software/${proposal.toId}`
+          : `/notes/${proposal.fromId}`;
+      addToast({ kind: 'success', message: t('aiChat.action.itemsLinked') });
+      onDone(proposal.fromId, targetRoute);
+    } catch (raw) {
+      addToast({ kind: 'error', message: errorMessage(raw), persistent: true });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className={styles.actionCard} data-testid="ai-action-link-items">
+      <div className={styles.actionHead}>
+        <Link2 size={14} color="var(--primary)" aria-hidden="true" />
+        <span className="strong">{t('aiChat.action.linkItems')}</span>
+      </div>
+      <div className="small muted" style={{ lineHeight: 1.5 }}>
+        {t('aiChat.action.linkItemsDesc', {
+          from: proposal.fromTitle || proposal.fromId,
+          to: proposal.toTitle || proposal.toId,
+        })}
+      </div>
+      <div className="row" style={{ justifyContent: 'flex-end' }}>
+        <button type="button" className="btn btn-primary btn-sm" disabled={busy} onClick={() => void commit()}>
+          {t('aiChat.action.linkItemsBtn')}
         </button>
       </div>
     </div>

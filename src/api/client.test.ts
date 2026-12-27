@@ -7,15 +7,32 @@ vi.mock('@tauri-apps/api/core', () => ({ invoke: invokeMock }));
 describe('API client runtime selection (R14)', () => {
   afterEach(() => {
     delete (window as unknown as { __TAURI_INTERNALS__?: unknown }).__TAURI_INTERNALS__;
+    window.localStorage.removeItem('pw.serverUrl');
     vi.resetModules();
   });
 
-  it('uses mockClient in a plain browser (no Tauri runtime)', async () => {
+  it('uses mockClient in unit tests by default (no Tauri runtime, no server URL)', async () => {
     vi.resetModules();
     delete (window as unknown as { __TAURI_INTERNALS__?: unknown }).__TAURI_INTERNALS__;
-    const [{ api, isMockApi }, { mockClient }] = await Promise.all([import('./client'), import('./mockClient')]);
+    const [{ api, apiMode, isMockApi }, { mockClient }] = await Promise.all([
+      import('./client'),
+      import('./mockClient'),
+    ]);
+    expect(apiMode).toBe('mock');
     expect(isMockApi).toBe(true);
     expect(api).toBe(mockClient);
+  });
+
+  it('uses httpClient when a remote server URL is configured', async () => {
+    vi.resetModules();
+    window.localStorage.setItem('pw.serverUrl', 'http://localhost:3180');
+    const [{ api, apiMode, isMockApi }, { httpClient }] = await Promise.all([
+      import('./client'),
+      import('./httpClient'),
+    ]);
+    expect(apiMode).toBe('http');
+    expect(isMockApi).toBe(false);
+    expect(api).toBe(httpClient);
   });
 
   it('uses tauriClient in Tauri runtime and never falls back to mockClient when an IPC call fails', async () => {

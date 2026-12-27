@@ -2,14 +2,17 @@ import * as Tabs from '@radix-ui/react-tabs';
 import { useQuery } from '@tanstack/react-query';
 import {
   AppWindow,
+  ArrowUpRight,
+  FolderOpen,
   Globe,
   Monitor,
+  Package,
   Plus,
   Puzzle,
   Sparkles,
   Star,
 } from 'lucide-react';
-import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { api } from '@/api/client';
 import type { ItemSummary, Platform, SoftwareStatus, SoftwareType } from '@/api/types';
@@ -25,12 +28,96 @@ const SOFTWARE_TYPES: SoftwareType[] = ['desktop', 'web', 'extension', 'ai'];
 const PLATFORMS: Platform[] = ['windows', 'macos', 'linux', 'android', 'ios', 'web'];
 const STATUSES: SoftwareStatus[] = ['want', 'using', 'deprecated'];
 
+function GitHubIcon() {
+  return (
+    <svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+      <path d="M12 0.5C5.37 0.5 0 5.87 0 12.5c0 5.3 3.44 9.8 8.21 11.39.6.11.82-.26.82-.58 0-.29-.01-1.04-.02-2.04-3.34.73-4.04-1.61-4.04-1.61-.55-1.39-1.33-1.76-1.33-1.76-1.09-.74.08-.73.08-.73 1.2.09 1.84 1.24 1.84 1.24 1.07 1.83 2.81 1.3 3.49.99.11-.78.42-1.3.76-1.6-2.67-.3-5.47-1.33-5.47-5.93 0-1.31.47-2.38 1.24-3.22-.13-.3-.54-1.52.12-3.18 0 0 1.01-.32 3.3 1.23a11.5 11.5 0 0 1 6.01 0c2.29-1.55 3.3-1.23 3.3-1.23.66 1.66.25 2.88.12 3.18.77.84 1.24 1.91 1.24 3.22 0 4.61-2.81 5.62-5.48 5.92.43.37.81 1.1.81 2.22 0 1.61-.01 2.9-.01 3.29 0 .32.22.7.83.58C20.57 22.3 24 17.8 24 12.5 24 5.87 18.63 0.5 12 0.5Z" />
+    </svg>
+  );
+}
+
+function GitLabIcon() {
+  return (
+    <svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+      <path d="M23.6 9.59 20.89 1.2a.72.72 0 0 0-1.37 0l-2.38 7.34H6.86L4.48 1.2a.72.72 0 0 0-1.37 0L.4 9.59a1.45 1.45 0 0 0 .53 1.62L12 19.26l11.07-8.05a1.45 1.45 0 0 0 .53-1.62Z" />
+    </svg>
+  );
+}
+
+function GiteeIcon() {
+  return (
+    <svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+      <path d="M11.984 0A12 12 0 0 0 0 12a12 12 0 0 0 12 12 12 12 0 0 0 12-12A12 12 0 0 0 12 0zm5.69 10.667c.368 0 .666.298.666.666v1.334a5.667 5.667 0 0 1-5.667 5.666H6.333a.666.666 0 0 1-.666-.666V12a6.333 6.333 0 0 1 6.333-6.333h5.667c.368 0 .666.298.666.666v1.334a.666.666 0 0 1-.666.666H12A3.667 3.667 0 0 0 8.333 12v3.667h4.34a3 3 0 0 0 3-3H11.33a.666.666 0 0 1-.666-.667v-.667c0-.368.298-.666.666-.666z" />
+    </svg>
+  );
+}
+
+interface SourceMeta {
+  label: string;
+  sublabel?: string;
+  variant: 'github' | 'gitlab' | 'gitee' | 'store' | 'package' | 'ai' | 'web';
+  icon: ReactNode;
+}
+
+function detectSoftwareSource(website?: string): SourceMeta | null {
+  if (!website) return null;
+  let parsed: URL;
+  try {
+    parsed = new URL(website);
+  } catch {
+    return {
+      label: website.replace(/^https?:\/\//, '').slice(0, 28),
+      variant: 'web',
+      icon: <Globe size={11} aria-hidden="true" />,
+    };
+  }
+  const host = parsed.hostname.toLowerCase().replace(/^www\./, '');
+  const segs = parsed.pathname.split('/').filter(Boolean);
+
+  if (host === 'github.com' || host.endsWith('.github.io')) {
+    const repo = host === 'github.com' && segs.length >= 2 ? `${segs[0]}/${segs[1]}` : undefined;
+    return { label: 'GitHub', sublabel: repo, variant: 'github', icon: <GitHubIcon /> };
+  }
+  if (host === 'gitee.com') {
+    const repo = segs.length >= 2 ? `${segs[0]}/${segs[1]}` : undefined;
+    return { label: 'Gitee', sublabel: repo, variant: 'gitee', icon: <GiteeIcon /> };
+  }
+  if (host === 'gitlab.com' || host.includes('gitlab')) {
+    const repo = segs.length >= 2 ? `${segs[0]}/${segs[1]}` : undefined;
+    return { label: 'GitLab', sublabel: repo, variant: 'gitlab', icon: <GitLabIcon /> };
+  }
+  if (host === 'huggingface.co') {
+    return { label: 'Hugging Face', variant: 'ai', icon: <Sparkles size={11} aria-hidden="true" /> };
+  }
+  if (
+    host === 'chromewebstore.google.com' ||
+    host === 'chrome.google.com' ||
+    host === 'addons.mozilla.org' ||
+    host === 'microsoftedge.microsoft.com'
+  ) {
+    return { label: '扩展商店', variant: 'store', icon: <Puzzle size={11} aria-hidden="true" /> };
+  }
+  if (host === 'apps.apple.com' || host === 'play.google.com' || host === 'apps.microsoft.com') {
+    const label = host === 'apps.apple.com' ? 'App Store' : host === 'play.google.com' ? 'Google Play' : 'Microsoft Store';
+    return { label, variant: 'store', icon: <AppWindow size={11} aria-hidden="true" /> };
+  }
+  if (host === 'npmjs.com' || host === 'pypi.org' || host === 'crates.io') {
+    const label = host === 'npmjs.com' ? 'npm' : host === 'pypi.org' ? 'PyPI' : 'Crates';
+    return { label, variant: 'package', icon: <Package size={11} aria-hidden="true" /> };
+  }
+  return {
+    label: host,
+    variant: 'web',
+    icon: <Globe size={11} aria-hidden="true" />,
+  };
+}
+
 function SoftwareTypeIcon({ type }: { type?: SoftwareType }) {
-  if (type === 'desktop') return <Monitor size={18} aria-hidden="true" />;
-  if (type === 'web') return <Globe size={18} aria-hidden="true" />;
-  if (type === 'extension') return <Puzzle size={18} aria-hidden="true" />;
-  if (type === 'ai') return <Sparkles size={18} aria-hidden="true" />;
-  return <AppWindow size={18} aria-hidden="true" />;
+  if (type === 'desktop') return <Monitor size={19} aria-hidden="true" />;
+  if (type === 'web') return <Globe size={19} aria-hidden="true" />;
+  if (type === 'extension') return <Puzzle size={19} aria-hidden="true" />;
+  if (type === 'ai') return <Sparkles size={19} aria-hidden="true" />;
+  return <AppWindow size={19} aria-hidden="true" />;
 }
 
 function iconBoxClass(type?: SoftwareType): string {
@@ -40,19 +127,36 @@ function iconBoxClass(type?: SoftwareType): string {
   return styles.iconBox;
 }
 
+function cardAccentClass(type?: SoftwareType): string {
+  if (type === 'web') return `${styles.swCard} ${styles.swCardWeb}`;
+  if (type === 'extension') return `${styles.swCard} ${styles.swCardExtension}`;
+  if (type === 'ai') return `${styles.swCard} ${styles.swCardAi}`;
+  return `${styles.swCard} ${styles.swCardDesktop}`;
+}
+
+function sourceBadgeClass(variant: SourceMeta['variant']): string {
+  switch (variant) {
+    case 'github':
+      return `${styles.sourcePill} ${styles.sourceGithub}`;
+    case 'gitee':
+      return `${styles.sourcePill} ${styles.sourceGitee}`;
+    case 'gitlab':
+      return `${styles.sourcePill} ${styles.sourceGitlab}`;
+    case 'store':
+      return `${styles.sourcePill} ${styles.sourceStore}`;
+    case 'package':
+      return `${styles.sourcePill} ${styles.sourcePackage}`;
+    case 'ai':
+      return `${styles.sourcePill} ${styles.sourceAi}`;
+    default:
+      return `${styles.sourcePill} ${styles.sourceWeb}`;
+  }
+}
+
 function statusBadgeClass(status?: SoftwareStatus): string {
   if (status === 'using') return 'badge badge-primary';
   if (status === 'want') return 'badge badge-private';
   return 'badge badge-muted';
-}
-
-function displayHost(website?: string): string | null {
-  if (!website) return null;
-  try {
-    return new URL(website).hostname.replace(/^www\./, '');
-  } catch {
-    return website;
-  }
 }
 
 export function SoftwareListPage() {
@@ -245,17 +349,16 @@ export function SoftwareListPage() {
         ) : (
           <div className={styles.cardGrid} role="list" aria-label={t('software.listAria')}>
             {filtered.map((item, index) => {
-              const host = displayHost(item.website);
+              const source = detectSoftwareSource(item.website);
               return (
-                <button
+                <div
                   key={item.id}
-                  type="button"
                   role="listitem"
                   ref={(element) => {
                     itemRefs.current[index] = element;
                   }}
                   tabIndex={activeIndex === index ? 0 : -1}
-                  className={styles.swCard}
+                  className={cardAccentClass(item.softwareType)}
                   onFocus={() => setActiveIndex(index)}
                   onKeyDown={(event) => handleItemKeyDown(event, index, item)}
                   onClick={() => navigate(`/software/${item.id}`)}
@@ -266,7 +369,25 @@ export function SoftwareListPage() {
                     </span>
                     <div className={styles.cardTitleGroup}>
                       <span className={`${styles.cardTitle} truncate`}>{item.title}</span>
-                      {host ? <span className={`${styles.cardUrl} truncate`}>{host}</span> : null}
+                      <div className={styles.cardSubRow}>
+                        {source ? (
+                          <button
+                            type="button"
+                            className={sourceBadgeClass(source.variant)}
+                            title={item.website}
+                            aria-label={t('software.openWebsiteAria')}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              if (item.website) void api.openExternal({ url: item.website });
+                            }}
+                          >
+                            {source.icon}
+                            <span>{source.label}</span>
+                            {source.sublabel ? <span className={styles.sourceSub}>{source.sublabel}</span> : null}
+                            <ArrowUpRight size={11} className={styles.sourceArrow} aria-hidden="true" />
+                          </button>
+                        ) : null}
+                      </div>
                     </div>
                     <span className={statusBadgeClass(item.softwareStatus)}>
                       {t(`software.status.${item.softwareStatus ?? 'want'}`)}
@@ -275,16 +396,22 @@ export function SoftwareListPage() {
 
                   {item.snippet ? <div className={styles.cardDesc}>{item.snippet}</div> : null}
 
-                  {(item.platforms?.length ?? 0) > 0 || item.tagNames.length > 0 ? (
+                  {item.category || (item.platforms?.length ?? 0) > 0 || item.tagNames.length > 0 ? (
                     <div className={styles.platformChips}>
+                      {item.category ? (
+                        <span className={styles.categoryChip}>
+                          <FolderOpen size={10} aria-hidden="true" />
+                          {item.category}
+                        </span>
+                      ) : null}
                       {(item.platforms ?? []).map((platform) => (
-                        <span key={platform} className="chip">
+                        <span key={platform} className={styles.platformChip}>
                           {t(`software.platform.${platform}`)}
                         </span>
                       ))}
                       {item.tagNames.slice(0, 3).map((name) => (
-                        <span key={name} className="chip">
-                          {name}
+                        <span key={name} className={styles.tagChip}>
+                          #{name}
                         </span>
                       ))}
                     </div>
@@ -293,18 +420,18 @@ export function SoftwareListPage() {
                   <div className={styles.cardFooter}>
                     <span className="row" style={{ gap: 8 }}>
                       {item.softwareType ? (
-                        <span className="small muted">{t(`software.type.${item.softwareType}`)}</span>
+                        <span className={styles.typePill}>{t(`software.type.${item.softwareType}`)}</span>
                       ) : null}
                       {item.rating ? (
-                        <span className="row" style={{ gap: 3 }}>
-                          <Star size={12} fill="var(--warning)" color="var(--warning)" aria-hidden="true" />
-                          <span className="small strong">{item.rating}</span>
+                        <span className={styles.ratingPill}>
+                          <Star size={11} fill="var(--warning)" color="var(--warning)" aria-hidden="true" />
+                          <span>{item.rating}.0</span>
                         </span>
                       ) : null}
                     </span>
                     <span className="small faint">{formatRelativeTime(item.updatedAt)}</span>
                   </div>
-                </button>
+                </div>
               );
             })}
           </div>

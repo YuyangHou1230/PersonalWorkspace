@@ -52,6 +52,50 @@ describe('parseAiChatOutput', () => {
       username: 'alice@example.com',
     });
   });
+
+  it('parses update_software, update_task, and link_items proposals', () => {
+    const raw = [
+      '已为你准备好更新与关联建议。',
+      '```workspace-action',
+      JSON.stringify([
+        {
+          kind: 'update_software',
+          id: 'sw-1',
+          name: 'fileterm',
+          category: '终端工具',
+          purpose: '基于终端的轻量级双栏文件管理器',
+          platforms: ['windows', 'linux'],
+          tags: ['CLI', '开源'],
+          status: 'using',
+        },
+        {
+          kind: 'update_task',
+          id: 'task-1',
+          title: '提交报销单',
+          status: 'done',
+        },
+        {
+          kind: 'link_items',
+          fromId: 'sw-1',
+          toId: 'note-1',
+          fromTitle: 'fileterm',
+          toTitle: '使用心得',
+        },
+      ]),
+      '```',
+    ].join('\n');
+
+    const parsed = parseAiChatOutput(raw);
+    expect(parsed.actions).toHaveLength(3);
+    expect(parsed.actions[0]).toMatchObject({
+      kind: 'update_software',
+      id: 'sw-1',
+      category: '终端工具',
+      platforms: ['windows', 'linux'],
+    });
+    expect(parsed.actions[1]).toMatchObject({ kind: 'update_task', id: 'task-1', status: 'done' });
+    expect(parsed.actions[2]).toMatchObject({ kind: 'link_items', fromId: 'sw-1', toId: 'note-1' });
+  });
 });
 
 describe('runMockAiChat workflows', () => {

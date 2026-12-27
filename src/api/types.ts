@@ -1072,12 +1072,47 @@ export type AiChatActionProposal =
       repeat?: TaskRepeat;
     }
   | {
+      kind: 'update_task';
+      id: string;
+      title?: string;
+      status?: TaskStatus;
+      priority?: TaskPriority;
+      dueAt?: string | null;
+      remindAt?: string | null;
+      repeat?: TaskRepeat;
+      notes?: string;
+    }
+  | {
       kind: 'create_software';
       name: string;
       softwareType?: SoftwareType;
       website?: string;
+      category?: string;
+      platforms?: Platform[];
       purpose?: string;
+      tags?: string[];
       status?: SoftwareStatus;
+    }
+  | {
+      kind: 'update_software';
+      id: string;
+      name?: string;
+      softwareType?: SoftwareType;
+      website?: string;
+      category?: string;
+      platforms?: Platform[];
+      purpose?: string;
+      pros?: string;
+      cons?: string;
+      tags?: string[];
+      status?: SoftwareStatus;
+    }
+  | {
+      kind: 'link_items';
+      fromId: string;
+      toId: string;
+      fromTitle?: string;
+      toTitle?: string;
     }
   | {
       kind: 'save_credential';
@@ -1087,6 +1122,14 @@ export type AiChatActionProposal =
       username?: string;
       note?: string;
     };
+
+export interface AiToolTrace {
+  id: string;
+  tool: string;
+  label: string;
+  summary: string;
+  status: 'running' | 'done' | 'error';
+}
 
 export interface AiChatRequest {
   messages: AiMessage[];
@@ -1098,6 +1141,7 @@ export interface AiChatRequest {
     allowPrivate?: boolean;
   } | null;
   mode?: 'chat' | 'summarize_to_note';
+  allowWorkspaceTools?: boolean;
 }
 
 export interface AiChatResponse {
@@ -1105,6 +1149,13 @@ export interface AiChatResponse {
   actions: AiChatActionProposal[];
   provider: string;
   model: string;
+  toolTraces?: AiToolTrace[];
+}
+
+export interface AiChatStreamCallbacks {
+  signal?: AbortSignal;
+  onDelta?: (delta: string) => void;
+  onTool?: (trace: AiToolTrace) => void;
 }
 
 export interface AiLogListResult {
@@ -1423,6 +1474,7 @@ export interface ApiClient {
   aiModelsFetch(request: AiModelsFetchRequest): Promise<AiModelsFetchResult>;
   aiTest(request?: AiTestRequest): Promise<AiTestResult>;
   aiChat(request: AiChatRequest): Promise<AiChatResponse>;
+  aiChatStream?(request: AiChatRequest, callbacks?: AiChatStreamCallbacks): Promise<AiChatResponse>;
   aiPrepare(request: AiPrepareRequest): Promise<AiPrepareResult>;
   aiSend(request: AiSendRequest): Promise<AiSendResult>;
   aiApplySuggestion(request: AiApplySuggestionRequest): Promise<AiApplySuggestionResult>;

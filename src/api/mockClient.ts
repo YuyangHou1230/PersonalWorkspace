@@ -1394,7 +1394,7 @@ function checkAutoLock(): void {
   }
 }
 
-if (typeof window !== 'undefined' && !import.meta.env.VITEST) {
+if (typeof window !== 'undefined' && !import.meta.env.VITEST && import.meta.env.VITE_API_MOCK === '1') {
   window.setInterval(checkAutoLock, 1000);
   window.setTimeout(() => {
     emitMockEvent('agent_activity', {
@@ -1879,7 +1879,7 @@ export const mockClient: ApiClient = {
 
   async workspaceCreate(request) {
     await sleep(120);
-    if (!request.masterPassword || request.masterPassword.length < 12) {
+    if (!request.masterPassword || request.masterPassword.length < 6) {
       fail('VALIDATION', false, 'master password too short');
     }
     masterPassword = request.masterPassword;
@@ -1938,7 +1938,7 @@ export const mockClient: ApiClient = {
     requireUnlocked();
     await sleep(120);
     if (!matchesMasterPassword(request.oldPassword)) fail('UNLOCK_FAILED', true, 'wrong master password');
-    if (!request.newPassword || request.newPassword.length < 12) fail('VALIDATION', false, 'new password too short');
+    if (!request.newPassword || request.newPassword.length < 6) fail('VALIDATION', false, 'new password too short');
     masterPassword = request.newPassword;
     const record: BackupRecord = {
       id: `backup-pwchange-${Date.now()}`,

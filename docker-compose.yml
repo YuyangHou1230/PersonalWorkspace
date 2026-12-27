@@ -1,0 +1,17 @@
+services:
+  personal-workspace:
+    build: .
+    container_name: personal-workspace
+    restart: unless-stopped
+    ports:
+      - "3180:3180"
+    environment:
+      - PORT=3180
+      - HOST=0.0.0.0
+      - PW_DATA_DIR=/app/server/data
+      # 可选：取消注释以启用服务端访问令牌保护（建议公网部署时设置）
+      # - PW_AUTH_TOKEN=change-me-to-a-long-random-token
+      # 可选：自定义用于加密 AI API Key 的服务端主密钥（未设置时自动持久化到 data/.server-secret.key）
+      # - PW_SERVER_SECRET=change-me-to-a-32-char-secret
+    volumes:
+      - ./server-data:/app/server/data

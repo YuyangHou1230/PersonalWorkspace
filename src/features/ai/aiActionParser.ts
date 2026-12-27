@@ -1,4 +1,13 @@
-import type { AiChatActionProposal, CredentialKind, SoftwareStatus, SoftwareType, TaskPriority, TaskRepeat } from '@/api/types';
+import type {
+  AiChatActionProposal,
+  CredentialKind,
+  Platform,
+  SoftwareStatus,
+  SoftwareType,
+  TaskPriority,
+  TaskRepeat,
+  TaskStatus,
+} from '@/api/types';
 
 const ACTION_BLOCK_RE = /```workspace-action\s*\n([\s\S]*?)```/gi;
 
@@ -27,10 +36,12 @@ function normalizeAction(raw: unknown): AiChatActionProposal | null {
     const title = asString(obj.title, 200);
     const bodyMd = asString(obj.bodyMd ?? obj.body, 40_000);
     if (!title || !bodyMd) return null;
+    const folderId = asString(obj.folderId, 120);
     return {
       kind: 'create_note',
       title,
       bodyMd,
+      ...(folderId ? { folderId } : {}),
       tags: asStringArray(obj.tags),
     };
   }
@@ -69,6 +80,31 @@ function normalizeAction(raw: unknown): AiChatActionProposal | null {
     };
   }
 
+  if (kind === 'update_task') {
+    const id = asString(obj.id, 120);
+    if (!id) return null;
+    const status = (['todo', 'done'].includes(String(obj.status)) ? String(obj.status) : undefined) as
+      | TaskStatus
+      | undefined;
+    const priority = (['low', 'medium', 'high'].includes(String(obj.priority))
+      ? String(obj.priority)
+      : undefined) as TaskPriority | undefined;
+    const repeat = (['none', 'daily', 'weekly', 'monthly'].includes(String(obj.repeat))
+      ? String(obj.repeat)
+      : undefined) as TaskRepeat | undefined;
+    return {
+      kind: 'update_task',
+      id,
+      title: asString(obj.title, 200),
+      status,
+      priority,
+      dueAt: obj.dueAt === null ? null : asString(obj.dueAt, 64),
+      remindAt: obj.remindAt === null ? null : asString(obj.remindAt, 64),
+      repeat,
+      notes: asString(obj.notes, 2000),
+    };
+  }
+
   if (kind === 'create_software') {
     const name = asString(obj.name, 120);
     if (!name) return null;
@@ -78,13 +114,66 @@ function normalizeAction(raw: unknown): AiChatActionProposal | null {
     const status = (['want', 'using', 'deprecated'].includes(String(obj.status))
       ? String(obj.status)
       : 'want') as SoftwareStatus;
+    const validPlatforms: Platform[] = ['windows', 'macos', 'linux', 'android', 'ios', 'web'];
+    const platforms = Array.isArray(obj.platforms)
+      ? obj.platforms
+          .map((p) => String(p).toLowerCase().trim())
+          .filter((p): p is Platform => validPlatforms.includes(p as Platform))
+      : undefined;
     return {
       kind: 'create_software',
       name,
       softwareType,
       website: asString(obj.website, 500),
+      category: asString(obj.category, 60),
+      platforms: platforms && platforms.length > 0 ? Array.from(new Set(platforms)) : undefined,
       purpose: asString(obj.purpose, 1000),
+      tags: asStringArray(obj.tags),
       status,
+    };
+  }
+
+  if (kind === 'update_software') {
+    const id = asString(obj.id, 120);
+    if (!id) return null;
+    const softwareType = (['desktop', 'web', 'extension', 'ai'].includes(String(obj.softwareType))
+      ? String(obj.softwareType)
+      : undefined) as SoftwareType | undefined;
+    const status = (['want', 'using', 'deprecated'].includes(String(obj.status))
+      ? String(obj.status)
+      : undefined) as SoftwareStatus | undefined;
+    const validPlatforms: Platform[] = ['windows', 'macos', 'linux', 'android', 'ios', 'web'];
+    const platforms = Array.isArray(obj.platforms)
+      ? obj.platforms
+          .map((p) => String(p).toLowerCase().trim())
+          .filter((p): p is Platform => validPlatforms.includes(p as Platform))
+      : undefined;
+    return {
+      kind: 'update_software',
+      id,
+      name: asString(obj.name, 120),
+      softwareType,
+      website: asString(obj.website, 500),
+      category: asString(obj.category, 60),
+      platforms: platforms && platforms.length > 0 ? Array.from(new Set(platforms)) : undefined,
+      purpose: asString(obj.purpose, 1000),
+      pros: asString(obj.pros, 1000),
+      cons: asString(obj.cons, 1000),
+      tags: asStringArray(obj.tags),
+      status,
+    };
+  }
+
+  if (kind === 'link_items') {
+    const fromId = asString(obj.fromId, 120);
+    const toId = asString(obj.toId, 120);
+    if (!fromId || !toId || fromId === toId) return null;
+    return {
+      kind: 'link_items',
+      fromId,
+      toId,
+      fromTitle: asString(obj.fromTitle, 200),
+      toTitle: asString(obj.toTitle, 200),
     };
   }
 

@@ -1,6 +1,6 @@
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
-import type { AiChatActionProposal } from '@/api/types';
+import type { AiChatActionProposal, AiToolTrace } from '@/api/types';
 
 export interface AiChatActionEntry {
   id: string;
@@ -18,6 +18,7 @@ export interface AiChatTurn {
   provider?: string;
   model?: string;
   attachedNoteTitle?: string;
+  toolTraces?: AiToolTrace[];
   actions?: AiChatActionEntry[];
 }
 

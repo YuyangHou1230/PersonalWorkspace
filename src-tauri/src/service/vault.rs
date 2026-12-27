@@ -13,7 +13,7 @@ use zeroize::Zeroizing;
 
 pub fn validate_master_password_shape(password: &str) -> ApiResult<()> {
     let count = char_count(password);
-    if !(12..=256).contains(&count) {
+    if !(6..=256).contains(&count) {
         return Err(ApiError::from_code("WEAK_MASTER_PASSWORD"));
     }
     Ok(())

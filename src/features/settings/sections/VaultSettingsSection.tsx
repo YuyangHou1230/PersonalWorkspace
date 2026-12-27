@@ -129,7 +129,7 @@ function ChangePasswordDialog({ open, onOpenChange }: { open: boolean; onOpenCha
 
   const submit = async () => {
     if (busy) return;
-    if (newPassword.length < 12) {
+    if (newPassword.length < 6) {
       setError(t('settings.vault.newPasswordTooShort'));
       return;
     }

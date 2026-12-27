@@ -1,6 +1,16 @@
 import { useEffect, useState } from 'react';
-import { errorMessage } from '@/api/client';
+import {
+  apiMode,
+  checkServerHealth,
+  errorMessage,
+  getServerToken,
+  getServerUrl,
+  resolveDefaultServerUrl,
+  setServerToken,
+  setServerUrl,
+} from '@/api/client';
 import { KeyboardHint } from '@/components/KeyboardHint';
+import { SecretInput } from '@/components/SecretInput';
 import { SelectField } from '@/components/SelectField';
 import { t } from '@/i18n';
 import { acceleratorHasModifier, normalizeAccelerator } from '@/utils/shortcut';
@@ -13,6 +23,11 @@ export function GeneralSection() {
   const [recording, setRecording] = useState(false);
   const [shortcutError, setShortcutError] = useState<string | null>(null);
   const [saveError, setSaveError] = useState<string | null>(null);
+
+  const [serverUrlInput, setServerUrlInput] = useState(() => getServerUrl());
+  const [serverTokenInput, setServerTokenInput] = useState(() => getServerToken());
+  const [testingServer, setTestingServer] = useState(false);
+  const [serverStatus, setServerStatus] = useState<{ ok: boolean; text: string } | null>(null);
 
   useEffect(() => {
     if (!recording) return;
@@ -60,9 +75,100 @@ export function GeneralSection() {
     });
   };
 
+  const handleTestServer = async () => {
+    setTestingServer(true);
+    setServerStatus(null);
+    const res = await checkServerHealth(serverUrlInput, serverTokenInput);
+    setTestingServer(false);
+    if (res.ok) {
+      setServerStatus({
+        ok: true,
+        text: t('settings.general.serverTestOk', {
+          version: res.version || 'v0.2',
+          latency: res.latencyMs,
+        }),
+      });
+    } else {
+      setServerStatus({
+        ok: false,
+        text: t('settings.general.serverTestFailed', { error: res.error || '未知错误' }),
+      });
+    }
+  };
+
+  const handleSaveServer = () => {
+    setServerUrl(serverUrlInput);
+    setServerToken(serverTokenInput);
+    window.location.reload();
+  };
+
+  const handleResetServer = () => {
+    setServerUrl('');
+    setServerToken('');
+    setServerUrlInput(resolveDefaultServerUrl());
+    setServerTokenInput('');
+    window.location.reload();
+  };
+
   return (
     <div className="stack" style={{ gap: 20 }}>
       <SettingPageHeader title={t('settings.section.general')} subtitle={t('settings.general.subtitle')} />
+
+      <SettingGroup title={t('settings.general.groupServer')}>
+        <SettingRow label={t('settings.general.serverMode')}>
+          <span className={apiMode === 'http' ? 'badge badge-primary' : apiMode === 'tauri' ? 'badge badge-success' : 'badge'}>
+            {t(`settings.general.serverMode.${apiMode}`)}
+          </span>
+        </SettingRow>
+
+        <SettingRow label={t('settings.general.serverUrl')} hint={t('settings.general.serverUrlHint')}>
+          <div style={{ width: 290 }}>
+            <input
+              type="url"
+              className="input input-sm"
+              value={serverUrlInput}
+              onChange={(e) => setServerUrlInput(e.target.value)}
+              placeholder={t('settings.general.serverUrlPlaceholder')}
+              aria-label={t('settings.general.serverUrl')}
+            />
+          </div>
+        </SettingRow>
+
+        <SettingRow label={t('settings.general.serverToken')} hint={t('settings.general.serverTokenHint')}>
+          <div style={{ width: 290 }}>
+            <SecretInput
+              value={serverTokenInput}
+              onChange={setServerTokenInput}
+              placeholder={t('settings.general.serverTokenPlaceholder')}
+              ariaLabel={t('settings.general.serverToken')}
+            />
+          </div>
+        </SettingRow>
+
+        <div className={styles.rowItem} style={{ flexDirection: 'column', alignItems: 'stretch', gap: 10 }}>
+          <div className="row" style={{ gap: 8, justifyContent: 'flex-end', flexWrap: 'wrap' }}>
+            <button
+              type="button"
+              className="btn btn-sm"
+              disabled={testingServer || !serverUrlInput.trim()}
+              onClick={handleTestServer}
+            >
+              {testingServer ? t('settings.general.serverTesting') : t('settings.general.serverTest')}
+            </button>
+            <button type="button" className="btn btn-sm" onClick={handleResetServer}>
+              {t('settings.general.serverReset')}
+            </button>
+            <button type="button" className="btn btn-primary btn-sm" onClick={handleSaveServer}>
+              {t('settings.general.serverSaveReload')}
+            </button>
+          </div>
+          {serverStatus ? (
+            <div className={serverStatus.ok ? 'banner banner-success' : 'banner banner-danger'} role="status">
+              {serverStatus.text}
+            </div>
+          ) : null}
+        </div>
+      </SettingGroup>
 
       <SettingGroup title={t('settings.general.groupAppearance')}>
         <SettingRow label={t('settings.general.theme')}>

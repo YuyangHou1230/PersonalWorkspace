@@ -17,8 +17,14 @@ export default defineConfig({
     hmr: {
       port: 1421,
     },
+    proxy: {
+      '/api': {
+        target: 'http://localhost:3180',
+        changeOrigin: true,
+      },
+    },
     watch: {
-      ignored: ['**/src-tauri/**'],
+      ignored: ['**/src-tauri/**', '**/server/data/**'],
     },
   },
   build: {

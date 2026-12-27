@@ -74,7 +74,7 @@ impl ApiError {
             "VAULT_ALREADY_INITIALIZED" => ("保险库已初始化", false),
             "VAULT_LOCKED" => ("保险库已锁定，请先解锁后再操作", false),
             "MASTER_PASSWORD_INCORRECT" => ("主密码不正确，请重试", true),
-            "WEAK_MASTER_PASSWORD" => ("主密码不符合长度要求（至少 12 个字符）", false),
+            "WEAK_MASTER_PASSWORD" => ("主密码不符合长度要求（至少 6 个字符）", false),
             "MASTER_PASSWORD_MISMATCH" => ("两次输入的主密码不一致", false),
             "MASTER_PASSWORD_UNCHANGED" => ("新主密码不能与当前主密码相同", false),
             "MASTER_PASSWORD_CHANGE_BACKUP_FAILED" => {

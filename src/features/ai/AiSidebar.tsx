@@ -3,6 +3,8 @@ import {
   AppWindow,
   ArrowUp,
   Bell,
+  CheckCircle2,
+  Database,
   FilePlus2,
   FileText,
   History,
@@ -13,6 +15,7 @@ import {
   Settings,
   ShieldAlert,
   Sparkles,
+  Square,
   Trash2,
   X,
 } from 'lucide-react';
@@ -21,8 +24,8 @@ import ReactMarkdown from 'react-markdown';
 import { useNavigate } from 'react-router-dom';
 import rehypeSanitize from 'rehype-sanitize';
 import remarkGfm from 'remark-gfm';
-import { api, errorMessage } from '@/api/client';
-import type { AiMessage } from '@/api/types';
+import { api, errorCode, errorMessage } from '@/api/client';
+import type { AiMessage, AiToolTrace } from '@/api/types';
 import { SelectField } from '@/components/SelectField';
 import { queryKeys } from '@/hooks/queryKeys';
 import { t } from '@/i18n';
@@ -45,6 +48,39 @@ function makeId(prefix: string): string {
   return `${prefix}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
 }
 
+/**
+ * Strips any in-progress or completed `workspace-action` JSON code fence while
+ * streaming so the user sees clean Markdown + a subtle "preparing card" pill
+ * instead of raw JSON syntax flashing across the bubble.
+ */
+function formatStreamingPreview(raw: string): { display: string; buildingAction: boolean } {
+  const idx = raw.indexOf('```workspace-action');
+  if (idx === -1) return { display: raw, buildingAction: false };
+  return {
+    display: raw.slice(0, idx).trimEnd(),
+    buildingAction: true,
+  };
+}
+
+function ToolTraceList({ traces }: { traces: AiToolTrace[] }) {
+  if (traces.length === 0) return null;
+  return (
+    <div className={styles.toolTraceList}>
+      {traces.map((trace) => (
+        <div key={trace.id} className={styles.toolTracePill}>
+          {trace.status === 'running' ? (
+            <Loader2 size={12} className="spin" aria-hidden="true" style={{ color: 'var(--primary)', flex: 'none' }} />
+          ) : (
+            <CheckCircle2 size={12} aria-hidden="true" style={{ color: 'var(--success)', flex: 'none' }} />
+          )}
+          <span className="strong">{trace.label}</span>
+          {trace.summary ? <span className="muted">· {trace.summary}</span> : null}
+        </div>
+      ))}
+    </div>
+  );
+}
+
 export function AiSidebar() {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
@@ -64,10 +100,16 @@ export function AiSidebar() {
 
   const [input, setInput] = useState('');
   const [sending, setSending] = useState(false);
+  const [streamingText, setStreamingText] = useState('');
+  const [streamingTools, setStreamingTools] = useState<AiToolTrace[]>([]);
+  const [allowWorkspaceTools, setAllowWorkspaceTools] = useState(true);
   const [historyOpen, setHistoryOpen] = useState(false);
   const [attachNote, setAttachNote] = useState(false);
   const [errorBanner, setErrorBanner] = useState<string | null>(null);
   const messagesEndRef = useRef<HTMLDivElement | null>(null);
+  const abortRef = useRef<AbortController | null>(null);
+  const streamingTextRef = useRef('');
+  const streamingToolsRef = useRef<AiToolTrace[]>([]);
 
   const aiSettingsQuery = useQuery({
     queryKey: queryKeys.aiSettings,
@@ -96,8 +138,14 @@ export function AiSidebar() {
 
   useEffect(() => {
     if (!open) return;
-    messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
-  }, [open, turns.length, sending]);
+    messagesEndRef.current?.scrollIntoView({ behavior: sending ? 'auto' : 'smooth' });
+  }, [open, turns.length, sending, streamingText, streamingTools.length]);
+
+  useEffect(() => {
+    return () => {
+      abortRef.current?.abort();
+    };
+  }, []);
 
   const modelChoices = useMemo(() => {
     const list = providersQuery.data?.providers ?? [];
@@ -143,6 +191,10 @@ export function AiSidebar() {
     }
   };
 
+  const stopStreaming = () => {
+    abortRef.current?.abort();
+  };
+
   const sendMessage = async (textOverride?: string, mode: 'chat' | 'summarize_to_note' = 'chat') => {
     const text = (textOverride ?? input).trim();
     if (!text || sending) return;
@@ -171,15 +223,23 @@ export function AiSidebar() {
     appendTurn(sid, userTurn);
     if (!textOverride) setInput('');
     setSending(true);
+    setStreamingText('');
+    setStreamingTools([]);
+    streamingTextRef.current = '';
+    streamingToolsRef.current = [];
+
+    const ac = new AbortController();
+    abortRef.current = ac;
 
     try {
       const apiMessages: AiMessage[] = [...existingTurns, userTurn].slice(-20).map((turn) => ({
         role: turn.role,
         content: turn.content,
       }));
-      const res = await api.aiChat({
+      const chatReq = {
         messages: apiMessages,
         mode,
+        allowWorkspaceTools,
         attachedNote:
           includeNote && noteCtx
             ? {
@@ -190,7 +250,24 @@ export function AiSidebar() {
                 allowPrivate: noteCtx.sensitivity === 'private' ? true : undefined,
               }
             : null,
-      });
+      };
+
+      const res = api.aiChatStream
+        ? await api.aiChatStream(chatReq, {
+            signal: ac.signal,
+            onDelta(delta) {
+              streamingTextRef.current += delta;
+              setStreamingText(streamingTextRef.current);
+            },
+            onTool(trace) {
+              const prev = streamingToolsRef.current;
+              const idx = prev.findIndex((item) => item.id === trace.id);
+              const next = idx >= 0 ? prev.map((item, i) => (i === idx ? trace : item)) : [...prev, trace];
+              streamingToolsRef.current = next;
+              setStreamingTools(next);
+            },
+          })
+        : await api.aiChat(chatReq);
 
       const actionEntries: AiChatActionEntry[] = res.actions.map((proposal) => ({
         id: makeId('act'),
@@ -205,13 +282,32 @@ export function AiSidebar() {
         at: new Date().toISOString(),
         provider: res.provider,
         model: res.model,
+        toolTraces: res.toolTraces && res.toolTraces.length > 0 ? res.toolTraces : undefined,
         actions: actionEntries.length > 0 ? actionEntries : undefined,
       });
       void queryClient.invalidateQueries({ queryKey: queryKeys.aiLogs });
     } catch (raw) {
-      setErrorBanner(errorMessage(raw));
+      if (errorCode(raw) === 'AI_CANCELLED') {
+        const partial = formatStreamingPreview(streamingTextRef.current).display.trim();
+        if (partial) {
+          appendTurn(sid, {
+            id: makeId('turn'),
+            role: 'assistant',
+            content: `${partial}\n\n${t('aiChat.stoppedNotice')}`,
+            at: new Date().toISOString(),
+            toolTraces: streamingToolsRef.current.length > 0 ? streamingToolsRef.current : undefined,
+          });
+        }
+      } else {
+        setErrorBanner(errorMessage(raw));
+      }
     } finally {
+      abortRef.current = null;
       setSending(false);
+      setStreamingText('');
+      setStreamingTools([]);
+      streamingTextRef.current = '';
+      streamingToolsRef.current = [];
     }
   };
 
@@ -380,6 +476,9 @@ export function AiSidebar() {
               </div>
             ) : (
               <div key={turn.id} className={styles.turnAssistant}>
+                {turn.toolTraces && turn.toolTraces.length > 0 ? (
+                  <ToolTraceList traces={turn.toolTraces} />
+                ) : null}
                 <div className={styles.bubbleAssistant}>
                   <ReactMarkdown remarkPlugins={[remarkGfm]} rehypePlugins={[rehypeSanitize]}>
                     {turn.content}
@@ -404,9 +503,33 @@ export function AiSidebar() {
         )}
 
         {sending ? (
-          <div className={styles.thinkingBubble}>
-            <Loader2 size={14} className="spin" aria-hidden="true" />
-            <span>{t('aiChat.thinking')}</span>
+          <div className={styles.turnAssistant} data-testid="ai-streaming-turn">
+            {streamingTools.length > 0 ? <ToolTraceList traces={streamingTools} /> : null}
+            {streamingText ? (() => {
+              const preview = formatStreamingPreview(streamingText);
+              return (
+                <div className={styles.bubbleAssistant}>
+                  {preview.display ? (
+                    <ReactMarkdown remarkPlugins={[remarkGfm]} rehypePlugins={[rehypeSanitize]}>
+                      {preview.display}
+                    </ReactMarkdown>
+                  ) : null}
+                  {preview.buildingAction ? (
+                    <div className={styles.preparingAction}>
+                      <Loader2 size={12} className="spin" aria-hidden="true" />
+                      <span>{t('aiChat.preparingActionCard')}</span>
+                    </div>
+                  ) : (
+                    <span className={styles.streamCursor} aria-hidden="true" />
+                  )}
+                </div>
+              );
+            })() : (
+              <div className={styles.thinkingBubble}>
+                <Loader2 size={14} className="spin" aria-hidden="true" />
+                <span>{t('aiChat.thinking')}</span>
+              </div>
+            )}
           </div>
         ) : null}
 
@@ -421,35 +544,43 @@ export function AiSidebar() {
 
       {/* Composer Footer */}
       <div className={styles.composerWrap}>
-        {(noteCtx || turns.length >= 2) ? (
-          <div className={styles.quickActionBar}>
-            {noteCtx && noteCtx.sensitivity !== 'secret' ? (
-              <button
-                type="button"
-                className={`${styles.attachChip} ${attachNote ? styles.attachChipActive : ''}`}
-                aria-pressed={attachNote}
-                onClick={() => setAttachNote((prev) => !prev)}
-              >
-                <Paperclip size={11} aria-hidden="true" />
-                <span className="truncate" style={{ maxWidth: 165 }}>
-                  {t('aiChat.attachNote', { title: noteCtx.title || t('notes.untitled') })}
-                </span>
-              </button>
-            ) : null}
-            {turns.length >= 2 ? (
-              <button
-                type="button"
-                className={styles.summarizeBtn}
-                data-testid="ai-summarize-to-note"
-                disabled={!canSend}
-                onClick={() => void sendMessage(t('aiChat.summarizeToNote'), 'summarize_to_note')}
-              >
-                <FilePlus2 size={12} aria-hidden="true" />
-                <span>{t('aiChat.summarizeToNote')}</span>
-              </button>
-            ) : null}
-          </div>
-        ) : null}
+        <div className={styles.quickActionBar}>
+          <button
+            type="button"
+            className={`${styles.attachChip} ${allowWorkspaceTools ? styles.attachChipActive : ''}`}
+            aria-pressed={allowWorkspaceTools}
+            title={t('aiChat.workspaceToolsTitle')}
+            onClick={() => setAllowWorkspaceTools((prev) => !prev)}
+          >
+            <Database size={11} aria-hidden="true" />
+            <span>{allowWorkspaceTools ? t('aiChat.workspaceToolsOn') : t('aiChat.workspaceToolsOff')}</span>
+          </button>
+          {noteCtx && noteCtx.sensitivity !== 'secret' ? (
+            <button
+              type="button"
+              className={`${styles.attachChip} ${attachNote ? styles.attachChipActive : ''}`}
+              aria-pressed={attachNote}
+              onClick={() => setAttachNote((prev) => !prev)}
+            >
+              <Paperclip size={11} aria-hidden="true" />
+              <span className="truncate" style={{ maxWidth: 145 }}>
+                {t('aiChat.attachNote', { title: noteCtx.title || t('notes.untitled') })}
+              </span>
+            </button>
+          ) : null}
+          {turns.length >= 2 ? (
+            <button
+              type="button"
+              className={styles.summarizeBtn}
+              data-testid="ai-summarize-to-note"
+              disabled={!canSend}
+              onClick={() => void sendMessage(t('aiChat.summarizeToNote'), 'summarize_to_note')}
+            >
+              <FilePlus2 size={12} aria-hidden="true" />
+              <span>{t('aiChat.summarizeToNote')}</span>
+            </button>
+          ) : null}
+        </div>
 
         {attachNote && noteCtx?.sensitivity === 'private' ? (
           <div className="small" style={{ color: 'var(--warning)' }}>
@@ -481,16 +612,29 @@ export function AiSidebar() {
               }
             }}
           />
-          <button
-            type="button"
-            className={styles.sendBtn}
-            data-testid="ai-chat-send"
-            aria-label={t('aiChat.send')}
-            disabled={!canSend || !input.trim()}
-            onClick={() => void sendMessage()}
-          >
-            <ArrowUp size={16} aria-hidden="true" />
-          </button>
+          {sending ? (
+            <button
+              type="button"
+              className={`${styles.sendBtn} ${styles.stopBtn}`}
+              data-testid="ai-chat-stop"
+              aria-label={t('aiChat.stop')}
+              title={t('aiChat.stop')}
+              onClick={stopStreaming}
+            >
+              <Square size={12} fill="currentColor" aria-hidden="true" />
+            </button>
+          ) : (
+            <button
+              type="button"
+              className={styles.sendBtn}
+              data-testid="ai-chat-send"
+              aria-label={t('aiChat.send')}
+              disabled={!canSend || !input.trim()}
+              onClick={() => void sendMessage()}
+            >
+              <ArrowUp size={16} aria-hidden="true" />
+            </button>
+          )}
         </div>
       </div>
     </aside>

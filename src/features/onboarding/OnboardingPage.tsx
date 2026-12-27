@@ -1,9 +1,11 @@
+import { useQueryClient } from '@tanstack/react-query';
 import { zxcvbn, zxcvbnOptions } from '@zxcvbn-ts/core';
 import * as zxcvbnCommon from '@zxcvbn-ts/language-common';
 import { FolderOpen, KeyRound, Lock, ShieldCheck, Sparkles } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { api, errorMessage } from '@/api/client';
+import { api, errorMessage, type AppStatus } from '@/api/client';
+import { queryKeys } from '@/hooks/queryKeys';
 import { SecretInput } from '@/components/SecretInput';
 import { t } from '@/i18n';
 import { useUiStore } from '@/stores/ui';
@@ -15,6 +17,7 @@ zxcvbnOptions.setOptions({
 
 export function OnboardingPage() {
   const navigate = useNavigate();
+  const queryClient = useQueryClient();
   const addToast = useUiStore((state) => state.addToast);
   const [step, setStep] = useState<1 | 2 | 3>(1);
   const [password, setPassword] = useState('');
@@ -34,9 +37,9 @@ export function OnboardingPage() {
     }
   }, [password]);
 
-  const longEnough = password.length >= 12;
+  const longEnough = password.length >= 6;
   const matches = password.length > 0 && password === passwordAgain;
-  const weak = longEnough && score < 3;
+  const weak = longEnough && score < 2;
   const canContinue = longEnough && matches && savedOffline && (!weak || riskConfirm);
 
   const submitWorkspace = async () => {
@@ -45,6 +48,10 @@ export function OnboardingPage() {
     setError(null);
     try {
       await api.workspaceCreate({ masterPassword: password, backupDir: backupDir ?? undefined });
+      queryClient.setQueryData<AppStatus>(queryKeys.appStatus, (prev) =>
+        prev ? { ...prev, workspaceExists: true } : prev,
+      );
+      void queryClient.invalidateQueries({ queryKey: queryKeys.appStatus });
       // Rule 1.2.1: clear the secret inputs' local state immediately after submit.
       setPassword('');
       setPasswordAgain('');
@@ -76,7 +83,8 @@ export function OnboardingPage() {
         return;
       }
     }
-    navigate('/');
+    await queryClient.invalidateQueries({ queryKey: queryKeys.appStatus });
+    navigate('/', { replace: true });
   };
 
   const strengthLabel = t(`onboarding.strength.${score}`);
