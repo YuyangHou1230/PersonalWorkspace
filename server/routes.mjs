@@ -1,5 +1,15 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const SERVER_APP_VERSION = (() => {
+  try {
+    const pkgPath = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', 'package.json');
+    return JSON.parse(fs.readFileSync(pkgPath, 'utf8')).version || '0.0.1';
+  } catch {
+    return '0.0.1';
+  }
+})();
 import {
   ServerApiError,
   callUpstreamChat,
@@ -1037,7 +1047,7 @@ export function createWorkspaceService({ dataDir }) {
         workspaceExists: getWorkspaceExists(),
         online: true,
         schemaVersion: 2,
-        appVersion: '0.2.0-server',
+        appVersion: `${SERVER_APP_VERSION}-server`,
       };
     },
 

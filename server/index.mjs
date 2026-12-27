@@ -7,6 +7,13 @@ import { createWorkspaceService } from './routes.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT_DIR = path.resolve(__dirname, '..');
+const APP_VERSION = (() => {
+  try {
+    return JSON.parse(fs.readFileSync(path.join(ROOT_DIR, 'package.json'), 'utf8')).version || '0.0.1';
+  } catch {
+    return '0.0.1';
+  }
+})();
 const DATA_DIR = process.env.PW_DATA_DIR || path.join(__dirname, 'data');
 const DIST_DIR = path.join(ROOT_DIR, 'dist');
 const PORT = Number(process.env.PORT || 3180);
@@ -104,7 +111,7 @@ const server = http.createServer(async (req, res) => {
       {
         ok: true,
         service: 'personal-workspace-server',
-        version: '0.2.0',
+        version: APP_VERSION,
         authRequired: Boolean(AUTH_TOKEN),
       },
       origin,

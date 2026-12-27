@@ -29,6 +29,7 @@ import { t } from '@/i18n';
 import { useUiStore, type GlobalSaveStatus } from '@/stores/ui';
 import { useVaultStore } from '@/stores/vault';
 import { formatCountdown } from '@/utils/format';
+import { checkForAppUpdate, getAutoCheckUpdate } from '@/utils/updateChecker';
 import { Tooltip } from './Tooltip';
 import styles from './AppShell.module.css';
 
@@ -170,6 +171,27 @@ export function AppShell() {
     const timer = window.setTimeout(() => useUiStore.getState().setAgentActivity(null), 6000);
     return () => window.clearTimeout(timer);
   }, [agentActivity]);
+
+  // Optional startup update check (enabled by default in native Desktop/Android Apps).
+  useEffect(() => {
+    if (!getAutoCheckUpdate()) return;
+    const timer = window.setTimeout(() => {
+      void checkForAppUpdate()
+        .then((info) => {
+          if (info.hasUpdate) {
+            useUiStore.getState().addToast({
+              kind: 'info',
+              message: t('settings.about.startupUpdateToast', { version: `v${info.latestVersion}` }),
+              persistent: true,
+            });
+          }
+        })
+        .catch(() => {
+          // Silent failure on startup offline/rate-limit
+        });
+    }, 4500);
+    return () => window.clearTimeout(timer);
+  }, []);
 
   if (needsServerSetup()) {
     return <Navigate to="/connect-server" replace />;

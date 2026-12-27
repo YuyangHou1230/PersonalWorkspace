@@ -51,6 +51,7 @@ jobs:
           TAG="${GITHUB_REF_NAME}"
           if [[ "$TAG" == v* ]]; then
             VER="${TAG#v}"
+            npm version --no-git-tag-version --allow-same-version "${VER}"
             sed -i "s/versionName \".*\"/versionName \"${VER}\"/" android/app/build.gradle
             echo "APK_NAME=PersonalWorkspace-${TAG}-Android.apk" >> "$GITHUB_ENV"
           else
@@ -103,6 +104,7 @@ jobs:
           $tag = "$env:GITHUB_REF_NAME"
           if ($tag.StartsWith("v")) {
             $ver = $tag.Substring(1)
+            npm version --no-git-tag-version --allow-same-version $ver
             $conf = Get-Content -Raw src-tauri/tauri.conf.json | ConvertFrom-Json
             $conf.version = $ver
             $conf | ConvertTo-Json -Depth 10 | Set-Content -Encoding UTF8 src-tauri/tauri.conf.json
