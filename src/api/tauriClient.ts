@@ -2,6 +2,7 @@ import { invoke } from '@tauri-apps/api/core';
 import { open as openDialog } from '@tauri-apps/plugin-dialog';
 import { openUrl, revealItemInDir } from '@tauri-apps/plugin-opener';
 import { ApiError, errorMessage } from './errors';
+import { parseAiChatOutput } from '@/features/ai/aiActionParser';
 import { t } from '@/i18n';
 import { useVaultStore } from '@/stores/vault';
 import type {
@@ -47,6 +48,7 @@ import type {
   SoftwareType,
   Source,
   Tag,
+  TaskItem,
   ThemeMode,
   TrashItem,
   VersionSource,
@@ -771,7 +773,29 @@ function fromBackendPurpose(purpose: string | null | undefined): AiFeature {
 
 function mapAiLogFeature(purpose: string | null | undefined): AiLogEntry['feature'] {
   if (purpose === 'connection_test') return 'connection_test';
+  if (purpose === 'chat') return 'chat';
   return fromBackendPurpose(purpose);
+}
+
+const TAURI_TASKS_KEY = 'pw.tauri.tasks.v1';
+
+function readStoredTasks(): TaskItem[] {
+  try {
+    const raw = localStorage.getItem(TAURI_TASKS_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? (parsed as TaskItem[]) : [];
+  } catch {
+    return [];
+  }
+}
+
+function writeStoredTasks(tasks: TaskItem[]): void {
+  try {
+    localStorage.setItem(TAURI_TASKS_KEY, JSON.stringify(tasks));
+  } catch {
+    // ignore storage quota failures
+  }
 }
 
 function mapAiLogOutcome(resultClass: string): 'success' | 'failed' | 'blocked' | 'cancelled' {
@@ -2026,6 +2050,22 @@ export const tauriClient: ApiClient = {
     };
   },
 
+  async aiChat(request) {
+    if (!onlineNow()) throw aiOffline();
+    const res = await call<{ content: string; providerName: string; model: string }>('ai_chat', {
+      messages: request.messages,
+      attachedNote: request.attachedNote ?? undefined,
+      mode: request.mode ?? 'chat',
+    });
+    const parsed = parseAiChatOutput(res.content ?? '');
+    return {
+      reply: parsed.reply,
+      actions: parsed.actions,
+      provider: res.providerName ?? '',
+      model: res.model ?? '',
+    };
+  },
+
   async aiPrepare(request) {
     if (!onlineNow()) throw aiOffline();
     const purpose = toBackendPurpose(request.feature);
@@ -2128,6 +2168,73 @@ export const tauriClient: ApiClient = {
 
   async aiLogClear() {
     await call('ai_log_clear');
+    return { ok: true };
+  },
+
+  async taskList(request) {
+    const all = readStoredTasks();
+    const status = request?.status ?? 'all';
+    const items = status === 'all' ? all : all.filter((item) => item.status === status);
+    return { items };
+  },
+
+  async taskCreate(request) {
+    const title = request.title.trim();
+    if (!title) throw new ApiError({ code: 'VALIDATION', message: '待办标题不能为空', retryable: false });
+    const now = new Date().toISOString();
+    const task: TaskItem = {
+      id: `task-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`,
+      title,
+      notes: request.notes?.trim() || undefined,
+      status: 'todo',
+      priority: request.priority ?? 'medium',
+      dueAt: request.dueAt ?? null,
+      remindAt: request.remindAt ?? null,
+      repeat: request.repeat ?? 'none',
+      source: request.source ?? { type: 'manual' },
+      linkedItemId: request.linkedItemId ?? null,
+      linkedItemType: request.linkedItemType ?? null,
+      createdAt: now,
+      updatedAt: now,
+      completedAt: null,
+    };
+    const all = readStoredTasks();
+    writeStoredTasks([task, ...all]);
+    return { task };
+  },
+
+  async taskUpdate(request) {
+    const all = readStoredTasks();
+    const idx = all.findIndex((item) => item.id === request.id);
+    if (idx < 0) throw new ApiError({ code: 'NOT_FOUND', message: '未找到该待办', retryable: false });
+    const current = all[idx];
+    const now = new Date().toISOString();
+    const nextStatus = request.status ?? current.status;
+    const updated: TaskItem = {
+      ...current,
+      title: request.title !== undefined ? request.title.trim() || current.title : current.title,
+      notes: request.notes !== undefined ? request.notes : current.notes,
+      status: nextStatus,
+      priority: request.priority ?? current.priority,
+      dueAt: request.dueAt !== undefined ? request.dueAt : current.dueAt,
+      remindAt: request.remindAt !== undefined ? request.remindAt : current.remindAt,
+      repeat: request.repeat ?? current.repeat,
+      updatedAt: now,
+      completedAt:
+        nextStatus === 'done'
+          ? current.completedAt ?? now
+          : request.status === 'todo'
+            ? null
+            : current.completedAt,
+    };
+    all[idx] = updated;
+    writeStoredTasks(all);
+    return { task: updated };
+  },
+
+  async taskDelete(request) {
+    const all = readStoredTasks();
+    writeStoredTasks(all.filter((item) => item.id !== request.id));
     return { ok: true };
   },
 

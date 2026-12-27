@@ -770,6 +770,7 @@ export function NoteEditor({ id }: { id: string }) {
     setAiNoteContext({
       noteId: id,
       title,
+      bodyMd,
       sensitivity: effectiveSensitivity,
       result: aiResult,
       applying: aiApplying,
@@ -777,7 +778,7 @@ export function NoteEditor({ id }: { id: string }) {
       onApply: (payload) => applyAiResultRef.current(payload),
       onClearResult: () => setAiResult(null),
     });
-  }, [loaded, id, title, effectiveSensitivity, aiResult, aiApplying, setAiNoteContext]);
+  }, [loaded, id, title, bodyMd, effectiveSensitivity, aiResult, aiApplying, setAiNoteContext]);
 
   useEffect(() => {
     return () => {

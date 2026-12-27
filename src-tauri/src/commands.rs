@@ -738,6 +738,16 @@ pub async fn ai_models_fetch(
 }
 
 #[tauri::command]
+pub async fn ai_chat(
+    state: State<'_, AppState>,
+    request: Value,
+) -> Result<AiChatResponse, ApiError> {
+    let req: AiChatRequest = parse(request)?;
+    let core = state.core()?;
+    run_cmd(core, move |c| crate::service::ai::ai_chat(&c, req)).await
+}
+
+#[tauri::command]
 pub async fn ai_preview_create(
     state: State<'_, AppState>,
     request: Value,

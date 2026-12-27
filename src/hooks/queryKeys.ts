@@ -19,6 +19,7 @@ export const queryKeys = {
   aiSettings: ['aiSettings'] as const,
   aiProviders: ['aiProviders'] as const,
   aiLogs: ['aiLogs'] as const,
+  tasks: ['tasks'] as const,
   search: (key: string) => ['search', key] as const,
   trash: ['trash'] as const,
   captureDraft: ['captureDraft'] as const,

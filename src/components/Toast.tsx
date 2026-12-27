@@ -54,9 +54,14 @@ function ToastView({ toast }: { toast: ToastItem }) {
 
 export function ToastRegion() {
   const toasts = useUiStore((state) => state.toasts);
+  const aiSidebarOpen = useUiStore((state) => state.aiSidebarOpen);
   if (toasts.length === 0) return null;
   return (
-    <div className="toast-region" aria-live="polite">
+    <div
+      className="toast-region"
+      aria-live="polite"
+      style={aiSidebarOpen ? { right: 422 } : undefined}
+    >
       {toasts.map((toast) => (
         <ToastView key={toast.id} toast={toast} />
       ))}

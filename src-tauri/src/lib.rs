@@ -231,6 +231,7 @@ pub fn run() {
             commands::ai_provider_delete,
             commands::ai_provider_activate,
             commands::ai_models_fetch,
+            commands::ai_chat,
             commands::ai_test,
             commands::ai_preview_create,
             commands::ai_send_confirmed,

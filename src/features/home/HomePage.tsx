@@ -1,6 +1,9 @@
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   AppWindow,
+  Bell,
+  CheckCircle2,
+  Circle,
   ClipboardPaste,
   FileText,
   KeyRound,
@@ -21,7 +24,7 @@ import { queryKeys } from '@/hooks/queryKeys';
 import { t } from '@/i18n';
 import { useUiStore } from '@/stores/ui';
 import { useVaultStore } from '@/stores/vault';
-import { formatRelativeTime } from '@/utils/format';
+import { formatDateTime, formatRelativeTime } from '@/utils/format';
 import { itemRoute } from '@/utils/routes';
 import styles from './HomePage.module.css';
 
@@ -42,10 +45,16 @@ interface DiscardTarget {
 
 export function HomePage() {
   const navigate = useNavigate();
+  const queryClient = useQueryClient();
   const addToast = useUiStore((state) => state.addToast);
   const locked = useVaultStore((state) => state.locked);
   const [discardTarget, setDiscardTarget] = useState<DiscardTarget | null>(null);
   const [discarding, setDiscarding] = useState(false);
+
+  const tasksQuery = useQuery({
+    queryKey: queryKeys.tasks,
+    queryFn: () => api.taskList({ status: 'todo' }),
+  });
 
   const softwareDraftsQuery = useQuery({
     queryKey: queryKeys.drafts('software'),
@@ -195,6 +204,17 @@ export function HomePage() {
   };
 
   const emptyWorkspace = recent.length === 0 && favorites.length === 0 && !hasAnyDraft;
+  const upcomingTasks = (tasksQuery.data?.items ?? []).filter((item) => item.status === 'todo').slice(0, 5);
+
+  const toggleHomeTask = async (taskId: string) => {
+    try {
+      await api.taskUpdate({ id: taskId, status: 'done' });
+      await queryClient.invalidateQueries({ queryKey: queryKeys.tasks });
+      addToast({ kind: 'success', message: t('tasks.completedToast') });
+    } catch (error) {
+      addToast({ kind: 'error', message: errorMessage(error), persistent: true });
+    }
+  };
 
   return (
     <div className="page">
@@ -353,6 +373,41 @@ export function HomePage() {
             </div>
           </section>
         ) : null}
+
+        <section className="panel">
+          <div className="row" style={{ justifyContent: 'space-between', marginBottom: 10 }}>
+            <div className="section-title row" style={{ gap: 6, margin: 0 }}>
+              <CheckCircle2 size={14} color="var(--primary)" aria-hidden="true" />
+              {t('home.tasksTitle')}
+            </div>
+            <button type="button" className="btn-link small" onClick={() => navigate('/tasks')}>
+              {t('home.tasksViewAll')}
+            </button>
+          </div>
+          {upcomingTasks.length === 0 ? (
+            <div className="small muted">{t('home.tasksEmpty')}</div>
+          ) : (
+            <div className={styles.rowList}>
+              {upcomingTasks.map((task) => (
+                <div key={task.id} className={styles.rowItem} style={{ cursor: 'default' }}>
+                  <button
+                    type="button"
+                    aria-label={t('tasks.markDone')}
+                    style={{ border: 'none', background: 'transparent', padding: 0, display: 'inline-flex', color: 'var(--text-faint)' }}
+                    onClick={() => void toggleHomeTask(task.id)}
+                  >
+                    <Circle size={15} aria-hidden="true" />
+                  </button>
+                  <span className="truncate" style={{ flex: 1 }}>
+                    {task.title}
+                  </span>
+                  {task.remindAt ? <Bell size={12} color="var(--primary)" aria-hidden="true" /> : null}
+                  {task.dueAt ? <span className="small faint">{formatDateTime(task.dueAt)}</span> : null}
+                </div>
+              ))}
+            </div>
+          )}
+        </section>
 
         <section className="panel">
           <div className="section-title row" style={{ gap: 6 }}>

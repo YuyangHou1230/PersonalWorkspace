@@ -2,6 +2,7 @@ import { useQuery } from '@tanstack/react-query';
 import {
   AppWindow,
   Check,
+  CheckSquare,
   Home,
   Layers,
   Loader2,
@@ -32,6 +33,7 @@ import styles from './AppShell.module.css';
 const NAV_ITEMS = [
   { to: '/', labelKey: 'nav.home', Icon: Home, end: true },
   { to: '/notes', labelKey: 'nav.notes', Icon: StickyNote, end: false },
+  { to: '/tasks', labelKey: 'nav.tasks', Icon: CheckSquare, end: false },
   { to: '/software', labelKey: 'nav.software', Icon: AppWindow, end: false },
   { to: '/vault', labelKey: 'nav.vault', Icon: Lock, end: false },
   { to: '/search', labelKey: 'nav.search', Icon: SearchIcon, end: false },

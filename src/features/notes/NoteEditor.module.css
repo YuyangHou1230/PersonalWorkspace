@@ -45,7 +45,8 @@
   background: var(--surface-hover);
 }
 
-.titleInput:focus {
+.titleInput:focus,
+.titleInput:focus-visible {
   background: var(--surface-2);
   outline: none;
   box-shadow: 0 0 0 2px var(--primary-ring);

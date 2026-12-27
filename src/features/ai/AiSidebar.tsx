@@ -1,31 +1,49 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
-  CheckSquare,
+  AppWindow,
+  ArrowUp,
+  Bell,
+  FilePlus2,
   FileText,
-  Heading,
-  ListChecks,
+  History,
+  KeyRound,
+  Loader2,
+  Paperclip,
+  Plus,
   Settings,
+  ShieldAlert,
   Sparkles,
-  Tag,
+  Trash2,
   X,
 } from 'lucide-react';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import ReactMarkdown from 'react-markdown';
 import { useNavigate } from 'react-router-dom';
+import rehypeSanitize from 'rehype-sanitize';
+import remarkGfm from 'remark-gfm';
 import { api, errorMessage } from '@/api/client';
-import type { AiFeature } from '@/api/types';
-import { SensitivityBadge } from '@/components/Badges';
+import type { AiMessage } from '@/api/types';
 import { SelectField } from '@/components/SelectField';
 import { queryKeys } from '@/hooks/queryKeys';
 import { t } from '@/i18n';
+import { useAiChatStore, type AiChatActionEntry, type AiChatTurn } from '@/stores/aiChat';
 import { useUiStore } from '@/stores/ui';
+import { formatRelativeTime } from '@/utils/format';
+import { AiActionCard } from './AiActionCard';
 import styles from './AiSidebar.module.css';
 
-const FEATURES: Array<{ id: AiFeature; labelKey: string; Icon: typeof FileText }> = [
-  { id: 'summary', labelKey: 'notes.aiFeature.summary', Icon: FileText },
-  { id: 'title', labelKey: 'notes.aiFeature.title', Icon: Heading },
-  { id: 'tags', labelKey: 'notes.aiFeature.tags', Icon: Tag },
-  { id: 'todos', labelKey: 'notes.aiFeature.todos', Icon: ListChecks },
-];
+const PASSWORD_PATTERN = /(密码|口令|password|passwd|pwd)\s*[是为:：=]\s*\S+/i;
+
+const STARTERS = [
+  { key: 'aiChat.starter1', Icon: FileText },
+  { key: 'aiChat.starter2', Icon: Bell },
+  { key: 'aiChat.starter3', Icon: KeyRound },
+  { key: 'aiChat.starter4', Icon: AppWindow },
+] as const;
+
+function makeId(prefix: string): string {
+  return `${prefix}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
+}
 
 export function AiSidebar() {
   const navigate = useNavigate();
@@ -35,6 +53,21 @@ export function AiSidebar() {
   const addToast = useUiStore((state) => state.addToast);
   const online = useUiStore((state) => state.online);
   const noteCtx = useUiStore((state) => state.aiNoteContext);
+
+  const sessions = useAiChatStore((state) => state.sessions);
+  const activeSessionId = useAiChatStore((state) => state.activeSessionId);
+  const newSession = useAiChatStore((state) => state.newSession);
+  const selectSession = useAiChatStore((state) => state.selectSession);
+  const deleteSession = useAiChatStore((state) => state.deleteSession);
+  const appendTurn = useAiChatStore((state) => state.appendTurn);
+  const markActionDone = useAiChatStore((state) => state.markActionDone);
+
+  const [input, setInput] = useState('');
+  const [sending, setSending] = useState(false);
+  const [historyOpen, setHistoryOpen] = useState(false);
+  const [attachNote, setAttachNote] = useState(false);
+  const [errorBanner, setErrorBanner] = useState<string | null>(null);
+  const messagesEndRef = useRef<HTMLDivElement | null>(null);
 
   const aiSettingsQuery = useQuery({
     queryKey: queryKeys.aiSettings,
@@ -48,6 +81,23 @@ export function AiSidebar() {
     enabled: open,
     staleTime: 30_000,
   });
+
+  // Reset attachNote toggle whenever the user navigates away from a note or switches notes.
+  const currentNoteId = noteCtx?.noteId ?? null;
+  useEffect(() => {
+    setAttachNote(false);
+  }, [currentNoteId]);
+
+  const activeSession = useMemo(
+    () => sessions.find((s) => s.id === activeSessionId) ?? null,
+    [sessions, activeSessionId],
+  );
+  const turns = useMemo(() => activeSession?.turns ?? [], [activeSession]);
+
+  useEffect(() => {
+    if (!open) return;
+    messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+  }, [open, turns.length, sending]);
 
   const modelChoices = useMemo(() => {
     const list = providersQuery.data?.providers ?? [];
@@ -72,6 +122,13 @@ export function AiSidebar() {
     return active ? `${active.id}::${active.model}` : '';
   }, [providersQuery.data]);
 
+  if (!open) return null;
+
+  const settings = aiSettingsQuery.data;
+  const configured = Boolean(settings?.enabled && settings?.keySet);
+  const canSend = online && configured && !sending;
+  const passwordSuspected = PASSWORD_PATTERN.test(input);
+
   const switchModel = async (compound: string) => {
     const choice = modelChoices.find((c) => c.value === compound);
     if (!choice) return;
@@ -86,46 +143,120 @@ export function AiSidebar() {
     }
   };
 
-  const result = noteCtx?.result ?? null;
-  const [selectedTitle, setSelectedTitle] = useState('');
-  const [selectedTags, setSelectedTags] = useState<string[]>([]);
-  const [selectedTodos, setSelectedTodos] = useState<string[]>([]);
-
-  useEffect(() => {
-    if (!result) {
-      setSelectedTitle('');
-      setSelectedTags([]);
-      setSelectedTodos([]);
+  const sendMessage = async (textOverride?: string, mode: 'chat' | 'summarize_to_note' = 'chat') => {
+    const text = (textOverride ?? input).trim();
+    if (!text || sending) return;
+    if (!online) {
+      setErrorBanner(t('notes.aiOffline'));
       return;
     }
-    setSelectedTitle(result.titles?.[0] ?? '');
-    setSelectedTags((result.tags ?? []).map((tag) => tag.tagId));
-    setSelectedTodos(result.todos ? [...result.todos] : []);
-  }, [result]);
+    if (!configured) {
+      setErrorBanner(t('notes.aiNotConfiguredBody'));
+      return;
+    }
 
-  if (!open) return null;
+    setErrorBanner(null);
+    setHistoryOpen(false);
+    const sid = activeSessionId && sessions.some((s) => s.id === activeSessionId) ? activeSessionId : newSession();
+    const existingTurns = useAiChatStore.getState().sessions.find((s) => s.id === sid)?.turns ?? [];
 
-  const settings = aiSettingsQuery.data;
-  const configured = Boolean(settings?.enabled && settings?.keySet);
-  const canRun = online && configured;
+    const includeNote = Boolean(attachNote && noteCtx && noteCtx.sensitivity !== 'secret');
+    const userTurn: AiChatTurn = {
+      id: makeId('turn'),
+      role: 'user',
+      content: text,
+      at: new Date().toISOString(),
+      attachedNoteTitle: includeNote && noteCtx ? noteCtx.title || t('notes.untitled') : undefined,
+    };
+    appendTurn(sid, userTurn);
+    if (!textOverride) setInput('');
+    setSending(true);
 
-  const toggleTag = (tagId: string) => {
-    setSelectedTags((prev) => (prev.includes(tagId) ? prev.filter((id) => id !== tagId) : [...prev, tagId]));
-  };
+    try {
+      const apiMessages: AiMessage[] = [...existingTurns, userTurn].slice(-20).map((turn) => ({
+        role: turn.role,
+        content: turn.content,
+      }));
+      const res = await api.aiChat({
+        messages: apiMessages,
+        mode,
+        attachedNote:
+          includeNote && noteCtx
+            ? {
+                itemId: noteCtx.noteId,
+                title: noteCtx.title,
+                bodyMd: noteCtx.bodyMd,
+                sensitivity: noteCtx.sensitivity,
+                allowPrivate: noteCtx.sensitivity === 'private' ? true : undefined,
+              }
+            : null,
+      });
 
-  const toggleTodo = (todo: string) => {
-    setSelectedTodos((prev) => (prev.includes(todo) ? prev.filter((item) => item !== todo) : [...prev, todo]));
+      const actionEntries: AiChatActionEntry[] = res.actions.map((proposal) => ({
+        id: makeId('act'),
+        proposal,
+        status: 'pending',
+      }));
+
+      appendTurn(sid, {
+        id: makeId('turn'),
+        role: 'assistant',
+        content: res.reply,
+        at: new Date().toISOString(),
+        provider: res.provider,
+        model: res.model,
+        actions: actionEntries.length > 0 ? actionEntries : undefined,
+      });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.aiLogs });
+    } catch (raw) {
+      setErrorBanner(errorMessage(raw));
+    } finally {
+      setSending(false);
+    }
   };
 
   return (
-    <aside className={styles.sidebar} aria-label={t('aiSidebar.title')}>
+    <aside className={styles.sidebar} aria-label={t('aiSidebar.title')} data-testid="ai-chat-sidebar">
+      {/* Header */}
       <div className={styles.header}>
         <span className={styles.headerIcon} aria-hidden="true">
           <Sparkles size={14} />
         </span>
-        <div className="strong" style={{ flex: 1, fontSize: 13.5 }}>
+        <div className="strong truncate" style={{ flex: 1, fontSize: 13.5 }}>
           {t('aiSidebar.title')}
         </div>
+        <button
+          type="button"
+          className="btn btn-ghost btn-sm btn-icon"
+          title={t('aiChat.newSession')}
+          aria-label={t('aiChat.newSession')}
+          onClick={() => {
+            newSession();
+            setHistoryOpen(false);
+            setErrorBanner(null);
+          }}
+        >
+          <Plus size={15} aria-hidden="true" />
+        </button>
+        <button
+          type="button"
+          className="btn btn-ghost btn-sm btn-icon"
+          title={t('aiChat.history')}
+          aria-label={t('aiChat.history')}
+          aria-expanded={historyOpen}
+          onClick={() => setHistoryOpen((prev) => !prev)}
+        >
+          <History size={15} aria-hidden="true" />
+        </button>
+        <button
+          type="button"
+          className="btn btn-ghost btn-sm btn-icon"
+          title={t('notes.aiGoSettings')}
+          aria-label={t('notes.aiGoSettings')}
+          onClick={() => navigate('/settings/ai')}
+        >
+          <Settings size={14} aria-hidden="true" />
+        </button>
         <button
           type="button"
           className="btn btn-ghost btn-sm btn-icon"
@@ -136,214 +267,231 @@ export function AiSidebar() {
         </button>
       </div>
 
-      <div className={styles.body}>
-        {/* Connection / configuration status */}
+      {/* History Popover */}
+      {historyOpen ? (
+        <div className={styles.historyPopover} role="region" aria-label={t('aiChat.history')}>
+          <div className="small faint" style={{ padding: '2px 6px 4px', fontWeight: 600 }}>
+            {t('aiChat.history')}
+          </div>
+          {sessions.length === 0 ? (
+            <div className="small muted" style={{ padding: 8 }}>
+              {t('aiChat.historyEmpty')}
+            </div>
+          ) : (
+            sessions.map((s) => (
+              <div
+                key={s.id}
+                className={`${styles.historyRow} ${s.id === activeSession?.id ? styles.historyRowActive : ''}`}
+              >
+                <button
+                  type="button"
+                  style={{ border: 'none', background: 'transparent', padding: 0, flex: 1, minWidth: 0, textAlign: 'left' }}
+                  onClick={() => {
+                    selectSession(s.id);
+                    setHistoryOpen(false);
+                  }}
+                >
+                  <div className="small strong truncate">{s.title || t('aiChat.newSession')}</div>
+                  <div className="small faint">{formatRelativeTime(s.updatedAt)}</div>
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-ghost btn-sm btn-icon"
+                  aria-label={t('common.delete')}
+                  onClick={() => deleteSession(s.id)}
+                >
+                  <Trash2 size={12} aria-hidden="true" />
+                </button>
+              </div>
+            ))
+          )}
+        </div>
+      ) : null}
+
+      {/* Model Switcher Strip */}
+      <div className={styles.modelStrip}>
         {!online ? (
-          <div className="banner banner-warning">{t('notes.aiOffline')}</div>
-        ) : aiSettingsQuery.isLoading ? (
-          <div className="skeleton" style={{ height: 42 }} />
-        ) : configured ? (
-          <div className={styles.contextCard} style={{ gap: 8 }}>
-            <div className="row" style={{ justifyContent: 'space-between', gap: 8 }}>
-              <span className="small faint">{t('aiSidebar.switchModel')}</span>
+          <span className="small" style={{ color: 'var(--warning)' }}>
+            {t('notes.aiOffline')}
+          </span>
+        ) : configured && modelChoices.length > 0 ? (
+          <div style={{ flex: 1, minWidth: 0 }}>
+            <SelectField
+              value={activeChoice}
+              onChange={(val) => void switchModel(val)}
+              ariaLabel={t('aiSidebar.switchModel')}
+              options={modelChoices.map((c) => ({ value: c.value, label: c.label }))}
+            />
+          </div>
+        ) : (
+          <div className="row" style={{ flex: 1, justifyContent: 'space-between' }}>
+            <span className="small muted">{t('notes.aiNotConfiguredTitle')}</span>
+            <button type="button" className="btn btn-primary btn-sm" onClick={() => navigate('/settings/ai')}>
+              {t('notes.aiGoSettings')}
+            </button>
+          </div>
+        )}
+      </div>
+
+      {/* Messages */}
+      <div className={styles.messages}>
+        {turns.length === 0 ? (
+          <div className={styles.welcome}>
+            <div className={styles.welcomeHead}>
+              <span className={styles.welcomeEmblem} aria-hidden="true">
+                <Sparkles size={20} />
+              </span>
+              <div className="strong" style={{ fontSize: 15 }}>
+                {t('aiChat.welcomeTitle')}
+              </div>
+              <div className="small muted" style={{ lineHeight: 1.55, maxWidth: 320 }}>
+                {t('aiChat.welcomeDesc')}
+              </div>
+            </div>
+            <div className={styles.starterList}>
+              {STARTERS.map(({ key, Icon }) => {
+                const prompt = t(key);
+                return (
+                  <button
+                    key={key}
+                    type="button"
+                    className={styles.starterBtn}
+                    disabled={!canSend}
+                    onClick={() => void sendMessage(prompt)}
+                  >
+                    <Icon size={14} color="var(--primary)" aria-hidden="true" style={{ flex: 'none' }} />
+                    <span>{prompt}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        ) : (
+          turns.map((turn) =>
+            turn.role === 'user' ? (
+              <div key={turn.id} className={styles.turnUser}>
+                {turn.attachedNoteTitle ? (
+                  <span className="badge badge-muted">
+                    <Paperclip size={10} aria-hidden="true" />
+                    {turn.attachedNoteTitle}
+                  </span>
+                ) : null}
+                <div className={styles.bubbleUser}>{turn.content}</div>
+              </div>
+            ) : (
+              <div key={turn.id} className={styles.turnAssistant}>
+                <div className={styles.bubbleAssistant}>
+                  <ReactMarkdown remarkPlugins={[remarkGfm]} rehypePlugins={[rehypeSanitize]}>
+                    {turn.content}
+                  </ReactMarkdown>
+                </div>
+                {turn.actions && activeSession ? (
+                  <div className="stack" style={{ gap: 8 }}>
+                    {turn.actions.map((entry) => (
+                      <AiActionCard
+                        key={entry.id}
+                        entry={entry}
+                        onDone={(createdId, createdRoute) =>
+                          markActionDone(activeSession.id, turn.id, entry.id, createdId, createdRoute)
+                        }
+                      />
+                    ))}
+                  </div>
+                ) : null}
+              </div>
+            ),
+          )
+        )}
+
+        {sending ? (
+          <div className={styles.thinkingBubble}>
+            <Loader2 size={14} className="spin" aria-hidden="true" />
+            <span>{t('aiChat.thinking')}</span>
+          </div>
+        ) : null}
+
+        {errorBanner ? (
+          <div className="banner banner-danger" role="alert">
+            {errorBanner}
+          </div>
+        ) : null}
+
+        <div ref={messagesEndRef} />
+      </div>
+
+      {/* Composer Footer */}
+      <div className={styles.composerWrap}>
+        {(noteCtx || turns.length >= 2) ? (
+          <div className={styles.quickActionBar}>
+            {noteCtx && noteCtx.sensitivity !== 'secret' ? (
               <button
                 type="button"
-                className="btn btn-ghost btn-sm btn-icon"
-                title={t('notes.aiGoSettings')}
-                aria-label={t('notes.aiGoSettings')}
-                onClick={() => navigate('/settings/ai')}
+                className={`${styles.attachChip} ${attachNote ? styles.attachChipActive : ''}`}
+                aria-pressed={attachNote}
+                onClick={() => setAttachNote((prev) => !prev)}
               >
-                <Settings size={14} aria-hidden="true" />
+                <Paperclip size={11} aria-hidden="true" />
+                <span className="truncate" style={{ maxWidth: 165 }}>
+                  {t('aiChat.attachNote', { title: noteCtx.title || t('notes.untitled') })}
+                </span>
               </button>
-            </div>
-            {modelChoices.length > 0 ? (
-              <SelectField
-                value={activeChoice}
-                onChange={(val) => void switchModel(val)}
-                ariaLabel={t('aiSidebar.switchModel')}
-                options={modelChoices.map((c) => ({ value: c.value, label: c.label }))}
-              />
-            ) : (
-              <div className="strong truncate">{settings?.model || settings?.provider}</div>
-            )}
-            <div className="small faint">{t('aiSidebar.readyHint')}</div>
-          </div>
-        ) : (
-          <div className={styles.contextCard}>
-            <div className="strong">{t('notes.aiNotConfiguredTitle')}</div>
-            <div className="small muted">{t('notes.aiNotConfiguredBody')}</div>
-            <div>
-              <button type="button" className="btn btn-primary btn-sm" onClick={() => navigate('/settings/ai')}>
-                {t('notes.aiGoSettings')}
+            ) : null}
+            {turns.length >= 2 ? (
+              <button
+                type="button"
+                className={styles.summarizeBtn}
+                data-testid="ai-summarize-to-note"
+                disabled={!canSend}
+                onClick={() => void sendMessage(t('aiChat.summarizeToNote'), 'summarize_to_note')}
+              >
+                <FilePlus2 size={12} aria-hidden="true" />
+                <span>{t('aiChat.summarizeToNote')}</span>
               </button>
-            </div>
+            ) : null}
           </div>
-        )}
+        ) : null}
 
-        {/* Active note context & actions */}
-        {noteCtx ? (
-          <>
-            <div className={styles.contextCard}>
-              <div className="row" style={{ justifyContent: 'space-between', gap: 8 }}>
-                <span className="small faint">{t('aiSidebar.currentNote')}</span>
-                <SensitivityBadge level={noteCtx.sensitivity} />
-              </div>
-              <div className="strong truncate">{noteCtx.title || t('notes.untitled')}</div>
-            </div>
-
-            <div className={styles.featureGrid}>
-              {FEATURES.map(({ id, labelKey, Icon }) => (
-                <button
-                  key={id}
-                  type="button"
-                  className={styles.featureBtn}
-                  disabled={!online}
-                  onClick={() => noteCtx.onRunFeature(id)}
-                >
-                  <span className={styles.featureBtnIcon} aria-hidden="true">
-                    <Icon size={13} />
-                  </span>
-                  <span className="truncate">{t(labelKey)}</span>
-                </button>
-              ))}
-            </div>
-
-            {result ? (
-              <div className="stack" style={{ gap: 10 }}>
-                <div className={styles.resultHeader}>
-                  <span className="field-label">{t('notes.aiDrawerTitle')}</span>
-                  <button
-                    type="button"
-                    className="btn-link small"
-                    onClick={() => noteCtx.onClearResult()}
-                  >
-                    {t('common.clear')}
-                  </button>
-                </div>
-
-                {result.summary ? (
-                  <section className={styles.resultCard}>
-                    <div className="field-label">{t('notes.aiSuggestedSummary')}</div>
-                    <div style={{ fontSize: 13, lineHeight: 1.65, whiteSpace: 'pre-wrap' }}>{result.summary}</div>
-                    <div>
-                      <button
-                        type="button"
-                        className="btn btn-primary btn-sm"
-                        disabled={noteCtx.applying}
-                        onClick={() => void noteCtx.onApply({ summary: result.summary })}
-                      >
-                        {t('notes.aiApplySummary')}
-                      </button>
-                    </div>
-                  </section>
-                ) : null}
-
-                {result.titles && result.titles.length > 0 ? (
-                  <section className={styles.resultCard}>
-                    <div className="field-label">{t('notes.aiSuggestedTitle')}</div>
-                    <div className="stack" style={{ gap: 5 }}>
-                      {result.titles.map((candidate) => (
-                        <label key={candidate} className="checkbox-row" style={{ alignItems: 'center' }}>
-                          <input
-                            type="radio"
-                            name="ai-sidebar-title-candidate"
-                            checked={selectedTitle === candidate}
-                            onChange={() => setSelectedTitle(candidate)}
-                          />
-                          <span>{candidate}</span>
-                        </label>
-                      ))}
-                    </div>
-                    <div>
-                      <button
-                        type="button"
-                        className="btn btn-primary btn-sm"
-                        disabled={noteCtx.applying || !selectedTitle}
-                        onClick={() => void noteCtx.onApply({ title: selectedTitle })}
-                      >
-                        {t('notes.aiApplyTitle')}
-                      </button>
-                    </div>
-                  </section>
-                ) : null}
-
-                {result.tags && result.tags.length > 0 ? (
-                  <section className={styles.resultCard}>
-                    <div className="field-label">{t('notes.aiSuggestedTags')}</div>
-                    <div className="stack" style={{ gap: 5 }}>
-                      {result.tags.map((tag) => (
-                        <label key={tag.tagId} className="checkbox-row" style={{ alignItems: 'center' }}>
-                          <input
-                            type="checkbox"
-                            checked={selectedTags.includes(tag.tagId)}
-                            onChange={() => toggleTag(tag.tagId)}
-                          />
-                          <span>{tag.name}</span>
-                        </label>
-                      ))}
-                    </div>
-                    <div>
-                      <button
-                        type="button"
-                        className="btn btn-primary btn-sm"
-                        disabled={noteCtx.applying || selectedTags.length === 0}
-                        onClick={() => void noteCtx.onApply({ tagIds: selectedTags })}
-                      >
-                        {t('notes.aiApplyTags')}
-                      </button>
-                    </div>
-                  </section>
-                ) : null}
-
-                {result.todos && result.todos.length > 0 ? (
-                  <section className={styles.resultCard}>
-                    <div className="field-label">{t('notes.aiSuggestedTodos')}</div>
-                    <div className="stack" style={{ gap: 5 }}>
-                      {result.todos.map((todo) => (
-                        <label key={todo} className="checkbox-row" style={{ alignItems: 'center' }}>
-                          <input
-                            type="checkbox"
-                            checked={selectedTodos.includes(todo)}
-                            onChange={() => toggleTodo(todo)}
-                          />
-                          <span>{todo}</span>
-                        </label>
-                      ))}
-                    </div>
-                    <div>
-                      <button
-                        type="button"
-                        className="btn btn-primary btn-sm"
-                        disabled={noteCtx.applying || selectedTodos.length === 0}
-                        onClick={() => void noteCtx.onApply({ todos: selectedTodos })}
-                      >
-                        <CheckSquare size={12} aria-hidden="true" />
-                        {t('notes.aiApplyTodos')}
-                      </button>
-                    </div>
-                  </section>
-                ) : null}
-              </div>
-            ) : (
-              <div className="small muted" style={{ padding: '4px 2px' }}>
-                {canRun ? t('aiSidebar.pickActionHint') : null}
-              </div>
-            )}
-          </>
-        ) : (
-          <div className={styles.contextCard}>
-            <div className="strong">{t('aiSidebar.noNoteTitle')}</div>
-            <div className="small muted">{t('aiSidebar.noNoteBody')}</div>
-            <div>
-              <button type="button" className="btn btn-sm" onClick={() => navigate('/notes')}>
-                <FileText size={13} aria-hidden="true" />
-                {t('aiSidebar.goNotes')}
-              </button>
-            </div>
+        {attachNote && noteCtx?.sensitivity === 'private' ? (
+          <div className="small" style={{ color: 'var(--warning)' }}>
+            {t('aiChat.privateNoteWarn')}
           </div>
-        )}
+        ) : null}
 
-        <div className={styles.privacyNote}>{t('aiSidebar.privacyNote')}</div>
+        {passwordSuspected ? (
+          <div className="banner banner-warning" role="status" style={{ padding: '7px 10px', fontSize: 12 }}>
+            <ShieldAlert size={14} aria-hidden="true" style={{ flex: 'none' }} />
+            <span>{t('aiChat.passwordDetectedWarn')}</span>
+          </div>
+        ) : null}
+
+        <div className={styles.inputBox}>
+          <textarea
+            className={styles.textarea}
+            data-testid="ai-chat-input"
+            rows={2}
+            value={input}
+            placeholder={t('aiChat.inputPlaceholder')}
+            aria-label={t('aiChat.inputPlaceholder')}
+            disabled={sending}
+            onChange={(event) => setInput(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.key === 'Enter' && !event.shiftKey) {
+                event.preventDefault();
+                void sendMessage();
+              }
+            }}
+          />
+          <button
+            type="button"
+            className={styles.sendBtn}
+            data-testid="ai-chat-send"
+            aria-label={t('aiChat.send')}
+            disabled={!canSend || !input.trim()}
+            onClick={() => void sendMessage()}
+          >
+            <ArrowUp size={16} aria-hidden="true" />
+          </button>
+        </div>
       </div>
     </aside>
   );

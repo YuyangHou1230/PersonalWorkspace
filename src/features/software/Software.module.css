@@ -207,7 +207,8 @@
   background: var(--surface-hover);
 }
 
-.editorTitleInput:focus {
+.editorTitleInput:focus,
+.editorTitleInput:focus-visible {
   background: var(--surface);
   outline: none;
   box-shadow: 0 0 0 2px var(--primary-ring);

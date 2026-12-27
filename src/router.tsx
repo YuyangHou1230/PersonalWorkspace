@@ -8,6 +8,7 @@ import { SearchPage } from '@/features/search/SearchPage';
 import { SettingsPage } from '@/features/settings/SettingsPage';
 import { SoftwareEditorPage } from '@/features/software/SoftwareEditorPage';
 import { SoftwareListPage } from '@/features/software/SoftwareListPage';
+import { TasksPage } from '@/features/tasks/TasksPage';
 import { TrashPage } from '@/features/trash/TrashPage';
 import { UnlockPage } from '@/features/unlock/UnlockPage';
 import { VaultPage } from '@/features/vault/VaultPage';
@@ -23,6 +24,7 @@ export const router = createHashRouter([
       { index: true, element: <HomePage /> },
       { path: 'notes', element: <NotesPage /> },
       { path: 'notes/:id', element: <NotesPage /> },
+      { path: 'tasks', element: <TasksPage /> },
       { path: 'software', element: <SoftwareListPage /> },
       { path: 'software/new', element: <SoftwareEditorPage /> },
       { path: 'software/:id', element: <SoftwareEditorPage /> },

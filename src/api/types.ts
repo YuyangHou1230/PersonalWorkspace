@@ -919,7 +919,7 @@ export interface AiPrepareRequest {
 }
 
 export interface AiMessage {
-  role: 'system' | 'user';
+  role: 'system' | 'user' | 'assistant';
   content: string;
 }
 
@@ -985,9 +985,126 @@ export interface AiLogEntry {
   id: string;
   at: string;
   provider: string;
-  feature: AiFeature | 'connection_test';
+  feature: AiFeature | 'connection_test' | 'chat';
   fields: string[];
   outcome: 'success' | 'failed' | 'blocked' | 'cancelled';
+}
+
+export type TaskStatus = 'todo' | 'done';
+export type TaskPriority = 'low' | 'medium' | 'high';
+export type TaskRepeat = 'none' | 'daily' | 'weekly' | 'monthly';
+
+export interface TaskItem {
+  id: string;
+  title: string;
+  notes?: string;
+  status: TaskStatus;
+  priority: TaskPriority;
+  dueAt?: string | null;
+  remindAt?: string | null;
+  repeat: TaskRepeat;
+  source: Source;
+  linkedItemId?: string | null;
+  linkedItemType?: 'note' | 'software' | null;
+  createdAt: string;
+  updatedAt: string;
+  completedAt?: string | null;
+}
+
+export interface TaskListRequest {
+  status?: TaskStatus | 'all';
+}
+
+export interface TaskListResult {
+  items: TaskItem[];
+}
+
+export interface TaskCreateRequest {
+  title: string;
+  notes?: string;
+  priority?: TaskPriority;
+  dueAt?: string | null;
+  remindAt?: string | null;
+  repeat?: TaskRepeat;
+  source?: Source;
+  linkedItemId?: string | null;
+  linkedItemType?: 'note' | 'software' | null;
+}
+
+export interface TaskUpdateRequest {
+  id: string;
+  title?: string;
+  notes?: string;
+  status?: TaskStatus;
+  priority?: TaskPriority;
+  dueAt?: string | null;
+  remindAt?: string | null;
+  repeat?: TaskRepeat;
+}
+
+export interface TaskDeleteRequest {
+  id: string;
+}
+
+export type AiChatActionProposal =
+  | {
+      kind: 'create_note';
+      title: string;
+      bodyMd: string;
+      folderId?: string | null;
+      tags?: string[];
+    }
+  | {
+      kind: 'append_note';
+      itemId: string;
+      heading?: string;
+      contentMd: string;
+      suggestedTitle?: string;
+      addTags?: string[];
+    }
+  | {
+      kind: 'create_task';
+      title: string;
+      notes?: string;
+      priority?: TaskPriority;
+      dueAt?: string | null;
+      remindAt?: string | null;
+      repeat?: TaskRepeat;
+    }
+  | {
+      kind: 'create_software';
+      name: string;
+      softwareType?: SoftwareType;
+      website?: string;
+      purpose?: string;
+      status?: SoftwareStatus;
+    }
+  | {
+      kind: 'save_credential';
+      serviceName: string;
+      kindHint?: CredentialKind;
+      loginUrl?: string;
+      username?: string;
+      note?: string;
+    };
+
+export interface AiChatRequest {
+  messages: AiMessage[];
+  attachedNote?: {
+    itemId: string;
+    title: string;
+    bodyMd: string;
+    sensitivity: SensitivityLevel;
+    allowPrivate?: boolean;
+  } | null;
+  mode?: 'chat' | 'summarize_to_note';
+}
+
+export interface AiChatResponse {
+  reply: string;
+  actions: AiChatActionProposal[];
+  provider: string;
+  model: string;
 }
 
 export interface AiLogListResult {
@@ -1305,12 +1422,18 @@ export interface ApiClient {
   aiProviderActivate(request: AiProviderActivateRequest): Promise<AiProviderMutationResult>;
   aiModelsFetch(request: AiModelsFetchRequest): Promise<AiModelsFetchResult>;
   aiTest(request?: AiTestRequest): Promise<AiTestResult>;
+  aiChat(request: AiChatRequest): Promise<AiChatResponse>;
   aiPrepare(request: AiPrepareRequest): Promise<AiPrepareResult>;
   aiSend(request: AiSendRequest): Promise<AiSendResult>;
   aiApplySuggestion(request: AiApplySuggestionRequest): Promise<AiApplySuggestionResult>;
   aiCancel(request: AiCancelRequest): Promise<OkResult>;
   aiLogList(): Promise<AiLogListResult>;
   aiLogClear(): Promise<OkResult>;
+
+  taskList(request?: TaskListRequest): Promise<TaskListResult>;
+  taskCreate(request: TaskCreateRequest): Promise<{ task: TaskItem }>;
+  taskUpdate(request: TaskUpdateRequest): Promise<{ task: TaskItem }>;
+  taskDelete(request: TaskDeleteRequest): Promise<OkResult>;
 
   agentList(): Promise<AgentListResult>;
   agentCreate(request: AgentCreateRequest): Promise<AgentCreateResult>;

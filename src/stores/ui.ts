@@ -9,6 +9,7 @@ export type GlobalSaveStatus = 'idle' | 'saving' | 'saved' | 'error';
 export interface AiNoteContext {
   noteId: string;
   title: string;
+  bodyMd: string;
   sensitivity: SensitivityLevel;
   result: AiResult | null;
   applying: boolean;

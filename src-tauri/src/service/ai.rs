@@ -797,6 +797,84 @@ pub fn ai_test(core: &AppCore) -> ApiResult<AiTestResponse> {
     ai_test_with_request(core, AiTestRequest::default())
 }
 
+pub fn ai_chat(core: &AppCore, req: AiChatRequest) -> ApiResult<AiChatResponse> {
+    if req.messages.is_empty() || req.messages.len() > 60 {
+        return Err(ApiError::validation("对话消息数量不合法"));
+    }
+    let (config, key) = load_runtime_config_and_key(core)?;
+    let mut outbound: Vec<AiMessageDto> = Vec::with_capacity(req.messages.len() + 2);
+    let now = now_iso();
+    let sys = format!(
+        "你是个人工作台的 AI 助手（当前 UTC 时间：{now}）。用简洁清晰的中文回答用户问题。\
+         严禁索取或重复用户的真实密码、恢复码或 API Key。\
+         当用户明确希望把内容保存为笔记、追加到当前笔记、创建待办/提醒、收录软件或记录网站/App账号时，\
+         在回复末尾附加一个 ```workspace-action JSON 代码块（单对象或数组），可用 kind：\
+         create_note({{kind,title,bodyMd,tags}})、append_note({{kind,itemId,heading,contentMd,suggestedTitle,addTags}})、\
+         create_task({{kind,title,notes,priority,dueAt,remindAt,repeat}})、\
+         create_software({{kind,name,softwareType,website,purpose,status}})、\
+         save_credential({{kind,serviceName,kindHint,loginUrl,username,note}}，绝对不要包含密码字段)。"
+    );
+    outbound.push(AiMessageDto {
+        role: "system".to_string(),
+        content: sys,
+    });
+    let mut logged_fields: Vec<String> = vec!["chat".to_string()];
+    let mut linked_item_id: Option<String> = None;
+    if let Some(note) = &req.attached_note {
+        if note.sensitivity == "secret" {
+            return Err(ApiError::from_code("AI_SECRET_FORBIDDEN"));
+        }
+        if note.sensitivity == "private" && note.allow_private != Some(true) {
+            return Err(ApiError::from_code("AI_PRIVATE_CONSENT_REQUIRED"));
+        }
+        logged_fields.push("attachedNote".to_string());
+        linked_item_id = Some(note.item_id.clone());
+        outbound.push(AiMessageDto {
+            role: "system".to_string(),
+            content: format!(
+                "用户附带了当前打开的笔记（itemId={}，标题={}）：\n{}",
+                note.item_id, note.title, note.body_md
+            ),
+        });
+    }
+    for msg in &req.messages {
+        let role = if msg.role == "assistant" { "assistant" } else { "user" };
+        outbound.push(AiMessageDto {
+            role: role.to_string(),
+            content: msg.content.clone(),
+        });
+    }
+    if req.mode.as_deref() == Some("summarize_to_note") {
+        outbound.push(AiMessageDto {
+            role: "user".to_string(),
+            content: "请将以上整段对话的核心结论、关键知识点和行动建议总结成一篇排版清晰的 Markdown 笔记，并在末尾输出 create_note 的 workspace-action 代码块。".to_string(),
+        });
+    }
+    let result = core.ai_transport.chat(&config, &key, &outbound, "chat");
+    let result_class = match &result {
+        Ok(_) => "success",
+        Err(e) => log_result_class(e),
+    };
+    let _ = core.with_tx(|conn| {
+        repo::insert_ai_log(
+            conn,
+            &config.provider_name,
+            &config.model,
+            "chat",
+            &logged_fields,
+            result_class,
+            linked_item_id.as_deref(),
+        )
+    });
+    core.emit("audit_changed", serde_json::json!({ "source": "ai" }));
+    let content = result?;
+    Ok(AiChatResponse {
+        content,
+        provider_name: config.provider_name,
+        model: config.model,
+    })
+}
+
 fn load_runtime_config_and_key(core: &AppCore) -> ApiResult<(AiRuntimeConfig, Zeroizing<String>)> {
     let config = core
         .with_conn(|conn| load_config(conn))?

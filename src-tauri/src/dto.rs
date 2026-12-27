@@ -1404,6 +1404,32 @@ pub struct AiModelsFetchRequest {
 
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct AiChatAttachedNoteDto {
+    pub item_id: String,
+    pub title: String,
+    pub body_md: String,
+    pub sensitivity: String,
+    pub allow_private: Option<bool>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct AiChatRequest {
+    pub messages: Vec<AiMessageDto>,
+    pub attached_note: Option<AiChatAttachedNoteDto>,
+    pub mode: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AiChatResponse {
+    pub content: String,
+    pub provider_name: String,
+    pub model: String,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct AiSelectedFieldDto {
     pub source: AiFieldSource,
     pub field_name: Option<String>,

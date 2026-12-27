@@ -35,11 +35,13 @@ import type {
   SoftwareType,
   Source,
   Tag,
+  TaskItem,
   TrashItem,
   VersionSource,
 } from './types';
 import { ApiError } from './errors';
 import { emitMockEvent } from './events';
+import { runMockAiChat } from '@/features/ai/mockChatEngine';
 import { generatePassword } from '@/utils/password';
 import { acceleratorHasModifier } from '@/utils/shortcut';
 import { t } from '@/i18n';
@@ -1058,6 +1060,63 @@ const mockAiProviders: MockAiProviderEntry[] = [
   },
 ];
 let mockActiveAiProviderId: string | null = 'provider-openai';
+
+const mockTasks: TaskItem[] = [
+  {
+    id: 'task-1',
+    title: '提交 12 月差旅报销单',
+    notes: '附上机票行程单和酒店发票电子版',
+    status: 'todo',
+    priority: 'high',
+    dueAt: ahead(DAY),
+    remindAt: ahead(DAY - 2 * 3_600_000),
+    repeat: 'none',
+    source: { type: 'ai' },
+    createdAt: ago(6 * 3_600_000),
+    updatedAt: ago(2 * 3_600_000),
+    completedAt: null,
+  },
+  {
+    id: 'task-2',
+    title: '整理个人工作台移动端同步方案要点',
+    notes: '确认零知识加密密钥派生流程与推送方式',
+    status: 'todo',
+    priority: 'medium',
+    dueAt: ahead(4 * 3_600_000),
+    remindAt: ahead(2 * 3_600_000),
+    repeat: 'none',
+    source: { type: 'manual' },
+    createdAt: ago(DAY),
+    updatedAt: ago(3 * 3_600_000),
+    completedAt: null,
+  },
+  {
+    id: 'task-3',
+    title: '检查每周加密备份并演练恢复',
+    status: 'todo',
+    priority: 'low',
+    dueAt: ahead(3 * DAY),
+    remindAt: ahead(3 * DAY),
+    repeat: 'weekly',
+    source: { type: 'manual' },
+    createdAt: ago(4 * DAY),
+    updatedAt: ago(DAY),
+    completedAt: null,
+  },
+  {
+    id: 'task-4',
+    title: '梳理 AI 多供应商接口契约',
+    status: 'done',
+    priority: 'medium',
+    dueAt: ago(DAY),
+    remindAt: null,
+    repeat: 'none',
+    source: { type: 'manual' },
+    createdAt: ago(3 * DAY),
+    updatedAt: ago(12 * 3_600_000),
+    completedAt: ago(12 * 3_600_000),
+  },
+];
 
 const aiSettings: AiSettings = {
   enabled: true,
@@ -3247,6 +3306,33 @@ export const mockClient: ApiClient = {
     return { ok: true, message: '连接成功', errorCode: null, latencyMs: 42 };
   },
 
+  async aiChat(request) {
+    await sleep(320);
+    if (!online) fail('AI_OFFLINE', true);
+    if (!aiSettings.enabled || !aiSettings.keySet) fail('AI_NOT_CONFIGURED', false);
+    if (request.attachedNote) {
+      if (request.attachedNote.sensitivity === 'secret') fail('AI_BLOCKED_SECRET', false);
+      if (request.attachedNote.sensitivity === 'private' && !request.attachedNote.allowPrivate) {
+        fail('AI_PRIVATE_CONSENT_REQUIRED', false);
+      }
+    }
+    const { reply, actions } = runMockAiChat(request);
+    aiLogs.unshift({
+      id: nextId('ailog'),
+      at: new Date().toISOString(),
+      provider: aiSettings.provider,
+      feature: 'chat',
+      fields: request.attachedNote ? ['chat', 'attachedNote'] : ['chat'],
+      outcome: 'success',
+    });
+    return {
+      reply,
+      actions,
+      provider: aiSettings.provider,
+      model: aiSettings.model,
+    };
+  },
+
   async aiPrepare(request) {
     await sleep(80);
     if (!aiSettings.enabled || !aiSettings.keySet) fail('AI_NOT_CONFIGURED', false);
@@ -3398,6 +3484,66 @@ export const mockClient: ApiClient = {
   async aiLogClear() {
     await sleep();
     aiLogs = [];
+    return { ok: true };
+  },
+
+  async taskList(request) {
+    await sleep();
+    const status = request?.status ?? 'all';
+    const items = (status === 'all' ? mockTasks : mockTasks.filter((tItem) => tItem.status === status)).map((tItem) => ({
+      ...tItem,
+    }));
+    return { items };
+  },
+
+  async taskCreate(request) {
+    await sleep();
+    const title = request.title.trim();
+    if (!title) fail('VALIDATION', false, '待办标题不能为空');
+    const now = new Date().toISOString();
+    const task: TaskItem = {
+      id: nextId('task'),
+      title,
+      notes: request.notes?.trim() || undefined,
+      status: 'todo',
+      priority: request.priority ?? 'medium',
+      dueAt: request.dueAt ?? null,
+      remindAt: request.remindAt ?? null,
+      repeat: request.repeat ?? 'none',
+      source: request.source ?? { type: 'manual' },
+      linkedItemId: request.linkedItemId ?? null,
+      linkedItemType: request.linkedItemType ?? null,
+      createdAt: now,
+      updatedAt: now,
+      completedAt: null,
+    };
+    mockTasks.unshift(task);
+    return { task: { ...task } };
+  },
+
+  async taskUpdate(request) {
+    await sleep();
+    const task = mockTasks.find((tItem) => tItem.id === request.id);
+    if (!task) fail('NOT_FOUND', false);
+    const now = new Date().toISOString();
+    if (request.title !== undefined) task.title = request.title.trim() || task.title;
+    if (request.notes !== undefined) task.notes = request.notes;
+    if (request.priority !== undefined) task.priority = request.priority;
+    if (request.dueAt !== undefined) task.dueAt = request.dueAt;
+    if (request.remindAt !== undefined) task.remindAt = request.remindAt;
+    if (request.repeat !== undefined) task.repeat = request.repeat;
+    if (request.status !== undefined) {
+      task.status = request.status;
+      task.completedAt = request.status === 'done' ? now : null;
+    }
+    task.updatedAt = now;
+    return { task: { ...task } };
+  },
+
+  async taskDelete(request) {
+    await sleep();
+    const idx = mockTasks.findIndex((tItem) => tItem.id === request.id);
+    if (idx >= 0) mockTasks.splice(idx, 1);
     return { ok: true };
   },
 
