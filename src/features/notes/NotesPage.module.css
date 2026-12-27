@@ -1,0 +1,236 @@
+.root {
+  height: 100%;
+  display: flex;
+  min-width: 0;
+  background: var(--surface);
+}
+
+.folderColumn {
+  width: 184px;
+  flex: none;
+  border-right: 1px solid var(--border);
+  background: var(--surface-2);
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.folderHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 8px 8px 4px 10px;
+  font-size: 12px;
+  color: var(--text-muted);
+  font-weight: 600;
+}
+
+.systemNav {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 2px 4px 8px;
+}
+
+.sectionLabel {
+  padding: 6px 6px 2px;
+  font-size: 11px;
+  color: var(--text-faint);
+  font-weight: 600;
+}
+
+.navDivider {
+  height: 1px;
+  background: var(--border);
+  margin: 6px 4px;
+}
+
+.countBadge {
+  flex: none;
+  font-size: 11px;
+  color: var(--text-faint);
+  font-variant-numeric: tabular-nums;
+  padding-left: 4px;
+}
+
+.categoriesSection {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  border-top: 1px solid var(--border);
+  padding: 6px 4px 8px;
+}
+
+.categoriesToggle {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  width: 100%;
+  border: none;
+  background: transparent;
+  padding: 4px 6px;
+  border-radius: var(--radius-sm);
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-faint);
+  text-align: left;
+}
+
+.categoriesToggle:hover {
+  background: var(--surface);
+  color: var(--text-muted);
+}
+
+.categoriesPanel {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding-top: 4px;
+}
+
+.categorySearchWrap {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0 2px 6px;
+  color: var(--text-faint);
+}
+
+.categorySearch {
+  flex: 1;
+  min-width: 0;
+  width: 100%;
+  min-height: 26px;
+  padding: 2px 6px;
+  font-size: 12px;
+}
+
+.treeItem {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  border: 1px solid transparent;
+  background: transparent;
+  padding: 5px 6px;
+  border-radius: var(--radius-sm);
+  font-size: 12px;
+  color: var(--text-muted);
+  text-align: left;
+}
+
+.treeItem:hover {
+  background: var(--surface);
+  color: var(--text);
+}
+
+.treeItemActive {
+  background: var(--primary-soft);
+  color: var(--primary);
+  font-weight: 600;
+}
+
+.treeItemActive .countBadge {
+  color: inherit;
+  opacity: 0.85;
+}
+
+.treeRow {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.treeRowMenuBtn {
+  border: none;
+  background: transparent;
+  padding: 3px;
+  border-radius: 4px;
+  color: var(--text-muted);
+  opacity: 0.55;
+  display: inline-flex;
+}
+
+.treeRow:hover .treeRowMenuBtn {
+  opacity: 1;
+}
+
+.treeRowMenuBtn:hover {
+  background: var(--surface-3);
+}
+
+.listColumn {
+  width: 320px;
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  position: relative;
+  border-right: 1px solid var(--border);
+  background: var(--surface);
+}
+
+.listHeader {
+  flex: none;
+  padding: 10px 10px 6px;
+  border-bottom: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.listTitleRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.filtersRow {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.filterSelect {
+  width: 108px;
+  min-height: 26px;
+  padding: 2px 6px;
+  font-size: 12px;
+}
+
+.resizer {
+  position: absolute;
+  top: 0;
+  right: -3px;
+  bottom: 0;
+  width: 6px;
+  cursor: col-resize;
+  z-index: 5;
+}
+
+.resizer:hover {
+  background: var(--primary-soft);
+}
+
+.detail {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  overflow: hidden;
+}
+
+.contextMenu {
+  position: fixed;
+  z-index: 130;
+  min-width: 180px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  box-shadow: var(--shadow-md);
+  padding: 4px;
+}

@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "capture",
+  "description": "Capture window capability: core:default only; host-window plugin permissions are not inherited",
+  "windows": ["capture"],
+  "permissions": ["core:default"]
+}
