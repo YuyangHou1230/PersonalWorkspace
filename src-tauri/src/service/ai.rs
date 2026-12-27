@@ -455,7 +455,7 @@ fn load_provider_store(conn: &rusqlite::Connection) -> ApiResult<StoredAiProvide
 }
 
 fn save_provider_store(conn: &rusqlite::Connection, store: &StoredAiProviderStore) -> ApiResult<()> {
-    let value = serde_json::to_value(store).map_err(|_| ApiError::internal("保存 AI 供应商失败"))?;
+    let value = serde_json::to_value(store).map_err(|_| ApiError::internal())?;
     repo::set_setting_raw(conn, "ai_providers", &value)?;
     if let Some(active) = store
         .active_provider_id
