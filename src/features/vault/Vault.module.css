@@ -271,3 +271,60 @@
   justify-content: flex-end;
   flex-wrap: wrap;
 }
+
+@media (max-width: 768px) {
+  .lockedWrap {
+    padding: 16px;
+  }
+
+  .lockedCard {
+    padding: 24px 20px;
+  }
+
+  .vaultRoot {
+    flex-direction: column;
+  }
+
+  .sidebar {
+    width: 100%;
+    border-right: none;
+    border-bottom: 1px solid var(--border);
+  }
+
+  .sidebarScroll {
+    flex-direction: row;
+    align-items: center;
+    gap: 6px;
+    overflow-x: auto;
+    padding: 8px 10px;
+    scrollbar-width: none;
+  }
+
+  .sidebarScroll::-webkit-scrollbar {
+    display: none;
+  }
+
+  .sideSection {
+    display: none;
+  }
+
+  .sideItem {
+    width: auto;
+    white-space: nowrap;
+    flex: none;
+    padding: 6px 10px;
+  }
+
+  .folderRow {
+    flex: none;
+  }
+
+  .listHeader {
+    padding: 10px 14px;
+    flex-wrap: wrap;
+  }
+
+  .itemActions {
+    opacity: 1;
+  }
+}

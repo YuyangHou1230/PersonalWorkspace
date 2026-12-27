@@ -593,7 +593,7 @@ export function NotesPage() {
   })();
 
   return (
-    <div className={styles.root}>
+    <div className={`${styles.root} ${id ? styles.hasSelection : ''}`}>
       {showListColumn ? (
         <section className={styles.listColumn} style={{ width: listWidth }} aria-label={t('notes.listAria')}>
           <div className={styles.listHeader}>

@@ -72,7 +72,7 @@ export function SearchBox() {
   };
 
   return (
-    <div ref={rootRef} style={{ position: 'relative', width: 'min(440px, 44vw)' }}>
+    <div ref={rootRef} style={{ position: 'relative', flex: '1 1 0', maxWidth: 440, minWidth: 0 }}>
       <SearchIcon
         size={14}
         aria-hidden="true"

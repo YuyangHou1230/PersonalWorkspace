@@ -1,6 +1,7 @@
 .shell {
   display: flex;
   height: 100vh;
+  height: 100dvh;
   width: 100vw;
   overflow: hidden;
   background: var(--bg);
@@ -298,4 +299,89 @@
   min-width: 0;
   min-height: 0;
   overflow: hidden;
+}
+
+.mobileSettingsBtn {
+  display: none;
+}
+
+.mobileTabBar {
+  display: none;
+}
+
+@media (max-width: 768px) {
+  .sidebar {
+    display: none;
+  }
+
+  .desktopOnly {
+    display: none;
+  }
+
+  .topbar {
+    height: auto;
+    min-height: 52px;
+    padding: calc(6px + env(safe-area-inset-top)) 12px 6px;
+    gap: 8px;
+  }
+
+  .topbarRight {
+    gap: 6px;
+    flex: none;
+  }
+
+  .topbarBtnLabel {
+    display: none;
+  }
+
+  .topbarAiLabel {
+    display: none;
+  }
+
+  .iconTextBtn {
+    padding: 7px 9px;
+    min-height: 34px;
+  }
+
+  .mobileSettingsBtn {
+    display: inline-flex;
+  }
+
+  .agentBanner {
+    display: none;
+  }
+
+  .mobileTabBar {
+    display: grid;
+    grid-template-columns: repeat(5, 1fr);
+    flex: none;
+    background: var(--surface);
+    border-top: 1px solid var(--border);
+    padding: 4px 4px calc(6px + env(safe-area-inset-bottom));
+    z-index: 40;
+  }
+
+  .mobileTabItem {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 3px;
+    padding: 5px 2px;
+    border-radius: var(--radius-sm);
+    color: var(--text-muted);
+    text-decoration: none;
+    font-size: 11px;
+    font-weight: 500;
+    transition: color var(--transition-fast), background var(--transition-fast);
+  }
+
+  .mobileTabItem:hover {
+    text-decoration: none;
+  }
+
+  .mobileTabItemActive {
+    color: var(--primary);
+    font-weight: 650;
+  }
 }

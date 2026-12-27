@@ -292,7 +292,7 @@ export function AppShell() {
             {!online ? <span className="badge badge-private">{t('topbar.offline')}</span> : null}
             <button
               type="button"
-              className={styles.iconTextBtn}
+              className={`${styles.iconTextBtn} ${styles.desktopOnly}`}
               onClick={() => window.dispatchEvent(new Event('app:save'))}
               title={saveStatus === 'error' ? t('saveIndicator.error') : undefined}
             >
@@ -317,7 +317,7 @@ export function AppShell() {
                 aria-label={locked ? t('topbar.vaultLocked') : t('topbar.vaultUnlocked')}
               >
                 {locked ? <Lock size={14} aria-hidden="true" /> : <LockOpen size={14} aria-hidden="true" />}
-                <span>
+                <span className={styles.topbarBtnLabel}>
                   {locked
                     ? t('topbar.vaultLocked')
                     : autoLockAt !== null
@@ -326,6 +326,15 @@ export function AppShell() {
                 </span>
               </button>
             </Tooltip>
+            <button
+              type="button"
+              className={`${styles.iconTextBtn} ${styles.mobileSettingsBtn} ${location.pathname.startsWith('/settings') ? styles.aiBtnActive : ''}`}
+              aria-label={t('nav.settings')}
+              title={t('nav.settings')}
+              onClick={() => navigate('/settings/general')}
+            >
+              <SettingsIcon size={15} aria-hidden="true" />
+            </button>
             <Tooltip
               label={
                 isVaultRoute
@@ -344,7 +353,7 @@ export function AppShell() {
                 onClick={toggleAiSidebar}
               >
                 <Sparkles size={14} aria-hidden="true" />
-                <span>{t('topbar.aiAssistant')}</span>
+                <span className={styles.topbarAiLabel}>{t('topbar.aiAssistant')}</span>
               </button>
             </Tooltip>
           </div>
@@ -355,6 +364,24 @@ export function AppShell() {
           </main>
           {!isVaultRoute ? <AiSidebar /> : null}
         </div>
+        <nav className={styles.mobileTabBar} aria-label={t('nav.mainNav')}>
+          {NAV_ITEMS.filter((item) => item.to !== '/search' && item.to !== '/trash').map(({ to, labelKey, Icon, end }) => {
+            const label = t(labelKey);
+            return (
+              <NavLink
+                key={to}
+                to={to}
+                end={end}
+                className={({ isActive }) =>
+                  `${styles.mobileTabItem} ${isActive ? styles.mobileTabItemActive : ''}`
+                }
+              >
+                <Icon size={19} aria-hidden="true" />
+                <span>{label}</span>
+              </NavLink>
+            );
+          })}
+        </nav>
       </div>
     </div>
   );

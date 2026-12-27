@@ -2,6 +2,7 @@ import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   Archive,
+  ArrowLeft,
   Download,
   History,
   Lock,
@@ -826,6 +827,15 @@ export function NoteEditor({ id }: { id: string }) {
     <div className={styles.root}>
       <div className={styles.header}>
         <div className={styles.titleRow}>
+          <button
+            type="button"
+            className={`${styles.inlineIconBtn} ${styles.mobileBackBtn}`}
+            aria-label={t('notes.backToList')}
+            title={t('notes.backToList')}
+            onClick={() => navigate(listPath)}
+          >
+            <ArrowLeft size={18} aria-hidden="true" />
+          </button>
           {notesListCollapsed ? (
             <button
               type="button"

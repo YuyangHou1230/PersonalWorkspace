@@ -1,0 +1,19 @@
+{
+  "name": "个人工作台 · PersonalWorkspace",
+  "short_name": "个人工作台",
+  "description": "个人知识库、待办提醒、软件库、加密保险库与 AI 助理",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait-primary",
+  "background_color": "#f7f8fa",
+  "theme_color": "#3b63f6",
+  "icons": [
+    {
+      "src": "/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

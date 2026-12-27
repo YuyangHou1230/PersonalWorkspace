@@ -363,3 +363,76 @@
 .modelOptionRow:hover {
   background: var(--surface);
 }
+
+@media (max-width: 768px) {
+  .layout {
+    grid-template-columns: 1fr;
+    gap: 14px;
+  }
+
+  .sideNav {
+    position: static;
+    flex-direction: row;
+    gap: 8px;
+    overflow-x: auto;
+    padding: 2px 0 6px;
+    border-bottom: 1px solid var(--border);
+    scrollbar-width: none;
+  }
+
+  .sideNav::-webkit-scrollbar {
+    display: none;
+  }
+
+  .navGroup {
+    flex-direction: row;
+    align-items: center;
+    gap: 4px;
+    flex: none;
+  }
+
+  .navGroupLabel {
+    display: none;
+  }
+
+  .navLink {
+    white-space: nowrap;
+    padding: 6px 11px;
+    font-size: 12.5px;
+  }
+
+  .content {
+    max-width: none;
+  }
+
+  .sectionHeader {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 10px;
+  }
+
+  .rowItem {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 10px;
+    padding: 13px 14px;
+  }
+
+  .rowControl {
+    width: 100%;
+    justify-content: flex-start;
+  }
+
+  .rowControl > div {
+    width: 100% !important;
+  }
+
+  .controlSelect {
+    width: 100%;
+  }
+
+  .activeBanner {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+}

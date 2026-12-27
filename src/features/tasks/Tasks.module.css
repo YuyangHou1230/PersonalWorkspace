@@ -163,3 +163,22 @@
   color: var(--danger);
   font-weight: 600;
 }
+
+@media (max-width: 768px) {
+  .composer {
+    padding: 12px;
+  }
+
+  .composerMeta .metaSelect {
+    flex: 1 1 110px;
+  }
+
+  .composerMeta .metaDate {
+    flex: 1 1 100%;
+    width: 100%;
+  }
+
+  .rowActions {
+    opacity: 1;
+  }
+}

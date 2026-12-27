@@ -1245,3 +1245,30 @@ pre.code-block {
   margin-right: 0;
   opacity: 0.85;
 }
+
+/* Mobile responsive utility overrides */
+@media (max-width: 768px) {
+  .page {
+    padding: 16px 14px 24px;
+  }
+
+  .page-title {
+    font-size: 19px;
+  }
+
+  .tabs-list {
+    max-width: 100%;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+
+  .tabs-list::-webkit-scrollbar {
+    display: none;
+  }
+
+  .dialog-content {
+    width: calc(100vw - 24px);
+    max-height: calc(100dvh - 32px);
+    padding: 18px 16px;
+  }
+}

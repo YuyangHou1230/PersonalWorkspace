@@ -308,3 +308,31 @@
   box-shadow: var(--shadow-md);
   padding: 5px;
 }
+
+.hasSelection {
+  /* marker class for mobile single-column list/editor switching */
+}
+
+@media (max-width: 768px) {
+  .listColumn {
+    width: 100% !important;
+    border-right: none;
+  }
+
+  .resizer {
+    display: none;
+  }
+
+  .detail {
+    display: none;
+  }
+
+  .hasSelection .listColumn {
+    display: none;
+  }
+
+  .hasSelection .detail {
+    display: flex;
+    width: 100%;
+  }
+}
