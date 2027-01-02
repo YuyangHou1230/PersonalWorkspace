@@ -1,0 +1,14 @@
+.git
+.github
+.vscode
+.idea
+node_modules
+dist
+server/data
+src-tauri
+android
+docs
+试用版
+.tmp
+*.log
+debug.log

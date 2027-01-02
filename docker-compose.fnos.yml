@@ -1,0 +1,20 @@
+# 飞牛 NAS（fnOS）专用 Docker Compose 配置
+# 直接在飞牛桌面「Docker -> Compose -> 新增项目」中粘贴此配置即可
+services:
+  personal-workspace:
+    image: ghcr.io/yuyanghou1230/personalworkspace:latest
+    container_name: personal-workspace
+    restart: unless-stopped
+    ports:
+      - "3180:3180"
+    environment:
+      - PORT=3180
+      - HOST=0.0.0.0
+      - PW_DATA_DIR=/app/server/data
+      - TZ=Asia/Shanghai
+      # 公网/反代部署强烈建议取消注释并设置长随机令牌：
+      # - PW_AUTH_TOKEN=change-me-to-a-long-random-token
+      # 可选：自定义用于加密 AI API Key 的服务端主密钥（未设置时自动持久化到 data/.server-secret.key）
+      # - PW_SERVER_SECRET=change-me-to-a-32-char-secret
+    volumes:
+      - ./server-data:/app/server/data
