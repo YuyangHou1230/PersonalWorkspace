@@ -20,13 +20,11 @@ import {
   X,
 } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import ReactMarkdown from 'react-markdown';
 import { useNavigate } from 'react-router-dom';
-import rehypeSanitize from 'rehype-sanitize';
-import remarkGfm from 'remark-gfm';
 import { api, errorCode, errorMessage } from '@/api/client';
 import type { AiMessage, AiToolTrace } from '@/api/types';
 import { SelectField } from '@/components/SelectField';
+import { MarkdownPreview } from '@/features/notes/MarkdownPreview';
 import { queryKeys } from '@/hooks/queryKeys';
 import { t } from '@/i18n';
 import { useAiChatStore, type AiChatActionEntry, type AiChatTurn } from '@/stores/aiChat';
@@ -480,9 +478,11 @@ export function AiSidebar() {
                   <ToolTraceList traces={turn.toolTraces} />
                 ) : null}
                 <div className={styles.bubbleAssistant}>
-                  <ReactMarkdown remarkPlugins={[remarkGfm]} rehypePlugins={[rehypeSanitize]}>
-                    {turn.content}
-                  </ReactMarkdown>
+                  <MarkdownPreview
+                    content={turn.content}
+                    compact
+                    onExternalLink={(url) => void api.openExternal({ url })}
+                  />
                 </div>
                 {turn.actions && activeSession ? (
                   <div className="stack" style={{ gap: 8 }}>
@@ -510,9 +510,11 @@ export function AiSidebar() {
               return (
                 <div className={styles.bubbleAssistant}>
                   {preview.display ? (
-                    <ReactMarkdown remarkPlugins={[remarkGfm]} rehypePlugins={[rehypeSanitize]}>
-                      {preview.display}
-                    </ReactMarkdown>
+                    <MarkdownPreview
+                      content={preview.display}
+                      compact
+                      onExternalLink={(url) => void api.openExternal({ url })}
+                    />
                   ) : null}
                   {preview.buildingAction ? (
                     <div className={styles.preparingAction}>

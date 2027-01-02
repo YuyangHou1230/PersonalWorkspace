@@ -5,6 +5,7 @@ import {
   ArrowLeft,
   Download,
   History,
+  ListTree,
   Lock,
   MoreHorizontal,
   PanelLeftOpen,
@@ -14,7 +15,7 @@ import {
   Star,
   Trash2,
 } from 'lucide-react';
-import { useCallback, useEffect, useRef, useState, type DragEvent } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type DragEvent } from 'react';
 import { useBlocker, useLocation, useNavigate } from 'react-router-dom';
 import { api, ApiError, errorMessage } from '@/api/client';
 import type {
@@ -45,6 +46,7 @@ import { formatBytes, formatDateTime } from '@/utils/format';
 import styles from './NoteEditor.module.css';
 import { MarkdownEditor } from './MarkdownEditor';
 import { MarkdownPreview } from './MarkdownPreview';
+import { extractMarkdownHeadings, toggleMarkdownTaskAtIndex } from './markdownUtils';
 import { NoteVersionDrawer } from './NoteVersionDrawer';
 
 const MAX_ATTACHMENT_BYTES = 25 * 1024 * 1024;
@@ -125,6 +127,9 @@ export function NoteEditor({ id }: { id: string }) {
   const [aiFeature, setAiFeature] = useState<AiFeature | null>(null);
   const mode = useUiStore((state) => state.noteViewMode);
   const setMode = useUiStore((state) => state.setNoteViewMode);
+  const [tocOpen, setTocOpen] = useState(true);
+  const previewPaneRef = useRef<HTMLDivElement | null>(null);
+  const headings = useMemo(() => extractMarkdownHeadings(bodyMd), [bodyMd]);
   const [saveStatus, setSaveStatus] = useState<GlobalSaveStatus>('saved');
   const [dragOver, setDragOver] = useState(false);
 
@@ -557,6 +562,54 @@ export function NoteEditor({ id }: { id: string }) {
     }
   };
 
+  const handleTogglePreviewTask = (taskIndex: number) => {
+    setBodyMd((prev) => {
+      const next = toggleMarkdownTaskAtIndex(prev, taskIndex);
+      if (next !== prev) {
+        snapshotRef.current = { ...snapshotRef.current, bodyMd: next };
+        markEdited();
+      }
+      return next;
+    });
+  };
+
+  const handlePasteImage = useCallback(
+    async (file: File): Promise<string | null> => {
+      if (file.size > MAX_ATTACHMENT_BYTES) {
+        addToast({ kind: 'error', message: t('attachment.tooLarge', { name: file.name || 'image.png' }), persistent: true });
+        return null;
+      }
+      const extFromMime = (file.type || 'image/png').split('/')[1]?.replace(/[^a-z0-9]/gi, '') || 'png';
+      const now = new Date();
+      const pad = (n: number) => String(n).padStart(2, '0');
+      const fallbackName = `screenshot-${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}-${pad(now.getHours())}${pad(now.getMinutes())}${pad(now.getSeconds())}.${extFromMime}`;
+      const fileName = !file.name || /^image\.(png|jpe?g|webp)$/i.test(file.name) ? fallbackName : file.name;
+      try {
+        const result = await api.attachmentAdd({
+          itemId: id,
+          name: fileName,
+          size: file.size,
+          contentType: file.type || 'image/png',
+          file,
+        });
+        setAttachments((prev) => [...prev, result.attachment]);
+        addToast({ kind: 'success', message: t('attachment.added', { name: result.attachment.name }) });
+        return `![${result.attachment.name}](/api/attachments/${result.attachment.id})`;
+      } catch (error) {
+        addToast({ kind: 'error', message: errorMessage(error), persistent: true });
+        return null;
+      }
+    },
+    [id, addToast],
+  );
+
+  const scrollToHeading = useCallback((headingId: string) => {
+    const container = previewPaneRef.current;
+    if (!container) return;
+    const target = container.querySelector<HTMLElement>(`#${headingId}`);
+    target?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }, []);
+
   const addAttachmentByPick = async () => {
     try {
       const picked = await api.pickFile();
@@ -968,6 +1021,17 @@ export function NoteEditor({ id }: { id: string }) {
               </button>
             ))}
           </div>
+          {mode !== 'edit' && headings.length >= 2 ? (
+            <button
+              type="button"
+              className="btn btn-sm"
+              aria-pressed={tocOpen}
+              onClick={() => setTocOpen((v) => !v)}
+            >
+              <ListTree size={13} aria-hidden="true" />
+              <span>目录 ({headings.length})</span>
+            </button>
+          ) : null}
         </div>
       </div>
 
@@ -986,6 +1050,7 @@ export function NoteEditor({ id }: { id: string }) {
               <MarkdownEditor
                 value={bodyMd}
                 ariaLabel={t('notes.editorAria')}
+                onPasteImage={handlePasteImage}
                 onChange={(next) => {
                   setBodyMd(next);
                   markEdited();
@@ -994,10 +1059,67 @@ export function NoteEditor({ id }: { id: string }) {
             </div>
           ) : null}
           {mode !== 'edit' ? (
-            <div className={`${styles.panePreview} ${mode === 'preview' ? styles.panePreviewFull : ''}`}>
-              <div className={mode === 'preview' ? styles.previewReadingInner : undefined}>
-                <MarkdownPreview content={bodyMd} onExternalLink={(url) => setExternalUrl(url)} />
-              </div>
+            <div
+              ref={previewPaneRef}
+              className={`${styles.panePreview} ${mode === 'preview' ? styles.panePreviewFull : ''}`}
+            >
+              {mode === 'preview' ? (
+                <div className={tocOpen && headings.length >= 2 ? styles.previewReadingLayout : styles.previewReadingInner}>
+                  <div className={styles.previewReadingInner}>
+                    <MarkdownPreview
+                      content={bodyMd}
+                      showHeadingIds
+                      onToggleTask={handleTogglePreviewTask}
+                      onExternalLink={(url) => setExternalUrl(url)}
+                    />
+                  </div>
+                  {tocOpen && headings.length >= 2 ? (
+                    <nav className={styles.tocRail} aria-label="文章目录">
+                      <div className={styles.tocTitle}>目录</div>
+                      <div className={styles.tocList}>
+                        {headings.map((h) => (
+                          <button
+                            key={h.id}
+                            type="button"
+                            className={`${styles.tocItem} ${h.level === 2 ? styles.tocLevel2 : h.level === 3 ? styles.tocLevel3 : ''}`}
+                            title={h.text}
+                            onClick={() => scrollToHeading(h.id)}
+                          >
+                            {h.text}
+                          </button>
+                        ))}
+                      </div>
+                    </nav>
+                  ) : null}
+                </div>
+              ) : (
+                <>
+                  {tocOpen && headings.length >= 2 ? (
+                    <nav className={styles.tocInlineCard} aria-label="文章目录">
+                      <div className={styles.tocTitle}>目录</div>
+                      <div className={styles.tocList}>
+                        {headings.map((h) => (
+                          <button
+                            key={h.id}
+                            type="button"
+                            className={`${styles.tocItem} ${h.level === 2 ? styles.tocLevel2 : h.level === 3 ? styles.tocLevel3 : ''}`}
+                            title={h.text}
+                            onClick={() => scrollToHeading(h.id)}
+                          >
+                            {h.text}
+                          </button>
+                        ))}
+                      </div>
+                    </nav>
+                  ) : null}
+                  <MarkdownPreview
+                    content={bodyMd}
+                    showHeadingIds
+                    onToggleTask={handleTogglePreviewTask}
+                    onExternalLink={(url) => setExternalUrl(url)}
+                  />
+                </>
+              )}
             </div>
           ) : null}
         </div>

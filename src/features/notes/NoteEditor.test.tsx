@@ -6,6 +6,7 @@ import type { NoteDetail, NoteGetResult, NoteUpdateRequest } from '@/api/types';
 import { ApiError } from '@/api/errors';
 import { t } from '@/i18n';
 import { useUiStore } from '@/stores/ui';
+import { extractMarkdownHeadings, toggleMarkdownTaskAtIndex } from './markdownUtils';
 import { NoteEditor } from './NoteEditor';
 
 const { mockApi } = vi.hoisted(() => ({
@@ -165,5 +166,48 @@ describe('NoteEditor', () => {
     await screen.findByLabelText(t('notes.editorAria'));
     expect(screen.getByRole('button', { name: t('notes.modeSplit') })).toHaveAttribute('aria-pressed', 'true');
     expect(screen.getByLabelText(t('notes.previewAria'))).toBeInTheDocument();
+  });
+
+  it('toggles task checkboxes directly in preview mode and renders TOC outline for multi-heading notes', async () => {
+    const sampleMd = [
+      '# 一、背景说明',
+      '',
+      '```md',
+      '# 代码块里的假标题',
+      '- [ ] 代码块里的假待办',
+      '```',
+      '',
+      '## 二、后续跟进计划',
+      '',
+      '- [ ] 测试 24 小时有效期',
+      '- [x] 已完成的项',
+    ].join('\n');
+
+    expect(extractMarkdownHeadings(sampleMd)).toEqual([
+      { id: 'md-heading-0', level: 1, text: '一、背景说明' },
+      { id: 'md-heading-1', level: 2, text: '二、后续跟进计划' },
+    ]);
+    expect(toggleMarkdownTaskAtIndex(sampleMd, 0)).toContain('- [x] 测试 24 小时有效期');
+
+    mockApi.noteGet.mockResolvedValue(noteFixture({ bodyMd: sampleMd }));
+    renderEditor();
+
+    const toc = await screen.findByRole('navigation', { name: '文章目录' });
+    expect(toc).toHaveTextContent('一、背景说明');
+    expect(toc).toHaveTextContent('二、后续跟进计划');
+    expect(toc).not.toHaveTextContent('代码块里的假标题');
+
+    const checkboxes = screen.getAllByRole('checkbox');
+    expect(checkboxes).toHaveLength(2);
+    expect(checkboxes[0]).not.toBeChecked();
+    expect(checkboxes[1]).toBeChecked();
+
+    fireEvent.click(checkboxes[0]);
+    expect(checkboxes[0]).toBeChecked();
+
+    await waitFor(() => expect(mockApi.noteUpdate).toHaveBeenCalledTimes(1), { timeout: 4000 });
+    const req = mockApi.noteUpdate.mock.calls[0][0] as NoteUpdateRequest;
+    expect(req.bodyMd).toContain('- [x] 测试 24 小时有效期');
+    expect(req.bodyMd).toContain('- [ ] 代码块里的假待办');
   });
 });

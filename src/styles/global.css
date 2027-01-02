@@ -1439,11 +1439,63 @@ pre.code-block {
   height: 15px;
 }
 
+.markdown-preview input.md-task-checkbox-interactive {
+  cursor: pointer;
+}
+
 .markdown-preview li.task-list-item:has(> input[type='checkbox']:checked),
 .markdown-preview li.task-list-item:has(> p:first-child > input[type='checkbox']:checked) {
   color: var(--text-muted);
   text-decoration: line-through;
   text-decoration-color: var(--text-faint);
+}
+
+/* Compact Markdown preview variant for narrow panels (e.g. AI Sidebar) */
+.markdown-preview-compact {
+  font-size: 13px;
+  line-height: 1.65;
+}
+
+.markdown-preview-compact h1 {
+  font-size: 1.28em;
+  margin: 0.9em 0 0.45em;
+}
+
+.markdown-preview-compact h2 {
+  font-size: 1.15em;
+  margin: 0.85em 0 0.4em;
+}
+
+.markdown-preview-compact h3 {
+  font-size: 1.05em;
+  margin: 0.75em 0 0.35em;
+}
+
+.markdown-preview-compact p {
+  margin: 0.5em 0;
+}
+
+.markdown-preview-compact .md-code-block {
+  margin: 0.7em 0;
+}
+
+.markdown-preview-compact .md-code-block pre {
+  padding: 10px 12px;
+}
+
+.markdown-preview-compact .md-table-wrap {
+  margin: 0.7em 0;
+}
+
+.markdown-preview-compact th,
+.markdown-preview-compact td {
+  padding: 5px 8px;
+  font-size: 12px;
+}
+
+.markdown-preview-compact blockquote {
+  margin: 0.65em 0;
+  padding: 7px 11px;
 }
 
 /* Mobile responsive utility overrides */
