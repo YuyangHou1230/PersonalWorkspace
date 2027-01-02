@@ -154,6 +154,16 @@
   background: var(--surface);
 }
 
+.panePreviewFull {
+  border-left: none;
+  padding: 28px 40px 64px;
+}
+
+.previewReadingInner {
+  max-width: 820px;
+  margin: 0 auto;
+}
+
 .dragOver {
   outline: 2px dashed var(--primary);
   outline-offset: -6px;
@@ -237,6 +247,11 @@
     padding: 14px 16px 32px;
     border-left: none;
     border-top: 1px solid var(--border);
+  }
+
+  .panePreviewFull {
+    border-top: none;
+    padding: 16px 16px 40px;
   }
 
   .attachments {

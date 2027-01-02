@@ -123,9 +123,8 @@ export function NoteEditor({ id }: { id: string }) {
   const [attachments, setAttachments] = useState<Attachment[]>([]);
   const [aiEditedAt, setAiEditedAt] = useState<string | null>(null);
   const [aiFeature, setAiFeature] = useState<AiFeature | null>(null);
-  const [mode, setMode] = useState<'edit' | 'split' | 'preview'>(() =>
-    typeof window !== 'undefined' && window.innerWidth < 1100 ? 'edit' : 'split',
-  );
+  const mode = useUiStore((state) => state.noteViewMode);
+  const setMode = useUiStore((state) => state.setNoteViewMode);
   const [saveStatus, setSaveStatus] = useState<GlobalSaveStatus>('saved');
   const [dragOver, setDragOver] = useState(false);
 
@@ -374,9 +373,6 @@ export function NoteEditor({ id }: { id: string }) {
         setVersionDrawerOpen(false);
         return;
       }
-      if (mode === 'preview') {
-        setMode(window.innerWidth < 1100 ? 'edit' : 'split');
-      }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
@@ -392,7 +388,6 @@ export function NoteEditor({ id }: { id: string }) {
     aiPreview,
     setAiSidebarOpen,
     versionDrawerOpen,
-    mode,
   ]);
 
   const folderName = (() => {
@@ -957,9 +952,9 @@ export function NoteEditor({ id }: { id: string }) {
           <div className={styles.modeGroup} role="group" aria-label={t('notes.modeSplit')}>
             {(
               [
-                ['edit', 'notes.modeEdit'],
-                ['split', 'notes.modeSplit'],
                 ['preview', 'notes.modePreview'],
+                ['split', 'notes.modeSplit'],
+                ['edit', 'notes.modeEdit'],
               ] as const
             ).map(([value, labelKey]) => (
               <button
@@ -999,8 +994,10 @@ export function NoteEditor({ id }: { id: string }) {
             </div>
           ) : null}
           {mode !== 'edit' ? (
-            <div className={styles.panePreview}>
-              <MarkdownPreview content={bodyMd} onExternalLink={(url) => setExternalUrl(url)} />
+            <div className={`${styles.panePreview} ${mode === 'preview' ? styles.panePreviewFull : ''}`}>
+              <div className={mode === 'preview' ? styles.previewReadingInner : undefined}>
+                <MarkdownPreview content={bodyMd} onExternalLink={(url) => setExternalUrl(url)} />
+              </div>
             </div>
           ) : null}
         </div>

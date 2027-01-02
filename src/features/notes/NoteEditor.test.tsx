@@ -5,6 +5,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { NoteDetail, NoteGetResult, NoteUpdateRequest } from '@/api/types';
 import { ApiError } from '@/api/errors';
 import { t } from '@/i18n';
+import { useUiStore } from '@/stores/ui';
 import { NoteEditor } from './NoteEditor';
 
 const { mockApi } = vi.hoisted(() => ({
@@ -80,6 +81,8 @@ function renderEditor() {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  localStorage.clear();
+  useUiStore.setState({ noteViewMode: 'preview' });
   mockApi.noteGet.mockResolvedValue(noteFixture());
   mockApi.noteUpdate.mockImplementation(async (request: NoteUpdateRequest) => {
     const base = noteFixture();
@@ -135,5 +138,32 @@ describe('NoteEditor', () => {
     expect(screen.getByRole('button', { name: t('notes.conflictMerge') })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: t('notes.conflictKeepMine') })).toBeInTheDocument();
     expect(screen.getByLabelText(t('notes.titleAria'))).toHaveValue('冲突标题');
+  });
+
+  it('defaults to preview mode, persists view mode across remounts, and renders code block header', async () => {
+    mockApi.noteGet.mockResolvedValue(
+      noteFixture({
+        bodyMd: '# 示例标题\n\n```bash\necho hello\n```',
+      }),
+    );
+
+    const first = renderEditor();
+    await screen.findByLabelText(t('notes.previewAria'));
+    expect(screen.getByRole('button', { name: t('notes.modePreview') })).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.queryByLabelText(t('notes.editorAria'))).not.toBeInTheDocument();
+    expect(screen.getByText('bash')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '复制代码' })).toBeInTheDocument();
+
+    // Switch to split mode and verify persistence across unmount/remount
+    fireEvent.click(screen.getByRole('button', { name: t('notes.modeSplit') }));
+    expect(screen.getByRole('button', { name: t('notes.modeSplit') })).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByLabelText(t('notes.editorAria'))).toBeInTheDocument();
+
+    first.unmount();
+
+    renderEditor();
+    await screen.findByLabelText(t('notes.editorAria'));
+    expect(screen.getByRole('button', { name: t('notes.modeSplit') })).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByLabelText(t('notes.previewAria'))).toBeInTheDocument();
   });
 });

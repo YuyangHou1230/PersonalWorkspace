@@ -5,6 +5,7 @@ import type { AiApplyPayload } from '@/features/ai/AiResultDrawer';
 
 export type ToastKind = 'success' | 'error' | 'info';
 export type GlobalSaveStatus = 'idle' | 'saving' | 'saved' | 'error';
+export type NoteViewMode = 'preview' | 'split' | 'edit';
 
 export interface AiNoteContext {
   noteId: string;
@@ -40,6 +41,7 @@ interface UiState {
   sidebarCollapsed: boolean;
   listPaneWidth: number;
   notesListCollapsed: boolean;
+  noteViewMode: NoteViewMode;
 
   // In-memory UI state only.
   toasts: ToastItem[];
@@ -59,6 +61,7 @@ interface UiState {
   setListPaneWidth(width: number): void;
   setNotesListCollapsed(collapsed: boolean): void;
   toggleNotesList(): void;
+  setNoteViewMode(mode: NoteViewMode): void;
 
   addToast(toast: Omit<ToastItem, 'id'>): string;
   dismissToast(id: string): void;
@@ -83,6 +86,7 @@ export const useUiStore = create<UiState>()(
       sidebarCollapsed: false,
       listPaneWidth: 300,
       notesListCollapsed: false,
+      noteViewMode: 'preview',
 
       toasts: [],
       globalSaveStatus: 'idle',
@@ -101,6 +105,7 @@ export const useUiStore = create<UiState>()(
       setListPaneWidth: (width) => set({ listPaneWidth: Math.min(460, Math.max(250, width)) }),
       setNotesListCollapsed: (collapsed) => set({ notesListCollapsed: collapsed }),
       toggleNotesList: () => set({ notesListCollapsed: !get().notesListCollapsed }),
+      setNoteViewMode: (noteViewMode) => set({ noteViewMode }),
 
       addToast: (toast) => {
         toastSeq += 1;
@@ -127,6 +132,7 @@ export const useUiStore = create<UiState>()(
         sidebarCollapsed: state.sidebarCollapsed,
         listPaneWidth: state.listPaneWidth,
         notesListCollapsed: state.notesListCollapsed,
+        noteViewMode: state.noteViewMode,
       }),
     },
   ),
