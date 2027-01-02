@@ -13,12 +13,13 @@ import {
 } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { api, errorMessage } from '@/api/client';
-import type { AiProviderConfig, AiTestResult } from '@/api/types';
+import type { AiProviderConfig, AiSearchProvider, AiTestResult } from '@/api/types';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { Dialog } from '@/components/Dialog';
 import { EmptyState } from '@/components/EmptyState';
 import { ErrorState } from '@/components/ErrorState';
 import { SecretInput } from '@/components/SecretInput';
+import { SelectField } from '@/components/SelectField';
 import { useSecretLockGuard } from '@/hooks/useSecretLockGuard';
 import { queryKeys } from '@/hooks/queryKeys';
 import { t } from '@/i18n';
@@ -428,6 +429,9 @@ export function AiSettingsSection() {
         )}
       </section>
 
+      {/* Web search engine config */}
+      {typeof api.aiSearchSettingsGet === 'function' ? <WebSearchSettingsCard /> : null}
+
       {/* Audit log */}
       <section className={styles.group}>
         <div className="row" style={{ justifyContent: 'space-between' }}>
@@ -513,6 +517,166 @@ export function AiSettingsSection() {
         busy={clearingLogs}
       />
     </div>
+  );
+}
+
+function WebSearchSettingsCard() {
+  const queryClient = useQueryClient();
+  const addToast = useUiStore((state) => state.addToast);
+
+  const searchQuery = useQuery({
+    queryKey: queryKeys.aiSearchSettings,
+    queryFn: () => api.aiSearchSettingsGet!(),
+  });
+
+  const [provider, setProvider] = useState<AiSearchProvider>('auto');
+  const [baseUrl, setBaseUrl] = useState('');
+  const [apiKey, setApiKey] = useState('');
+  const [clearKey, setClearKey] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [syncedKey, setSyncedKey] = useState('');
+
+  useSecretLockGuard(() => {
+    setApiKey('');
+  });
+
+  const data = searchQuery.data;
+  const nextSyncKey = data ? `${data.provider}|${data.baseUrl}|${data.apiKeyPresent}` : '';
+  if (nextSyncKey && nextSyncKey !== syncedKey) {
+    setSyncedKey(nextSyncKey);
+    setProvider(data!.provider === 'bing' ? 'auto' : data!.provider);
+    setBaseUrl(data!.baseUrl || '');
+    setApiKey('');
+    setClearKey(false);
+    setError(null);
+  }
+
+  const needsKey = provider === 'tavily' || provider === 'bocha';
+  const needsBaseUrl = provider === 'searxng';
+
+  const handleSave = async () => {
+    if (saving || !api.aiSearchSettingsSet) return;
+    setSaving(true);
+    setError(null);
+    const enteredKey = apiKey;
+    try {
+      await api.aiSearchSettingsSet({
+        provider,
+        baseUrl: needsBaseUrl ? baseUrl.trim() : '',
+        ...(needsKey && enteredKey.trim()
+          ? { apiKey: enteredKey.trim() }
+          : clearKey
+            ? { clearApiKey: true }
+            : {}),
+      });
+      setApiKey('');
+      setClearKey(false);
+      await queryClient.invalidateQueries({ queryKey: queryKeys.aiSearchSettings });
+      addToast({ kind: 'success', message: t('settings.ai.searchSaved') });
+    } catch (raw) {
+      setError(redactSecret(errorMessage(raw), enteredKey));
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <section className={styles.group}>
+      <div className={styles.groupTitle}>{t('settings.ai.searchTitle')}</div>
+      <div className={styles.groupCard} style={{ padding: '14px 18px' }}>
+        <div className="stack" style={{ gap: 12 }}>
+          <div className="small muted">{t('settings.ai.searchHint')}</div>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 12 }}>
+            <div className="field">
+              <span className="field-label">{t('settings.ai.searchProvider')}</span>
+              <SelectField
+                value={provider}
+                onChange={(val) => {
+                  setProvider(val as AiSearchProvider);
+                  setApiKey('');
+                  setClearKey(false);
+                  setError(null);
+                }}
+                ariaLabel={t('settings.ai.searchProvider')}
+                options={[
+                  { value: 'auto', label: t('settings.ai.searchProvider.auto') },
+                  { value: 'tavily', label: t('settings.ai.searchProvider.tavily') },
+                  { value: 'bocha', label: t('settings.ai.searchProvider.bocha') },
+                  { value: 'searxng', label: t('settings.ai.searchProvider.searxng') },
+                ]}
+              />
+            </div>
+
+            {needsBaseUrl ? (
+              <div className="field">
+                <label className="field-label" htmlFor="ai-search-base-url">
+                  {t('settings.ai.searchBaseUrl')}
+                </label>
+                <input
+                  id="ai-search-base-url"
+                  className="input"
+                  value={baseUrl}
+                  placeholder={t('settings.ai.searchBaseUrlPlaceholder')}
+                  onChange={(e) => setBaseUrl(e.target.value)}
+                />
+              </div>
+            ) : null}
+
+            {needsKey ? (
+              <div className="field">
+                <div className="row" style={{ justifyContent: 'space-between' }}>
+                  <label className="field-label" htmlFor="ai-search-api-key">
+                    {t('settings.ai.searchApiKey')}
+                  </label>
+                  <div className="row" style={{ gap: 8 }}>
+                    <span className="small muted">
+                      {data?.apiKeyPresent && data.provider === provider && !clearKey
+                        ? t('settings.ai.apiKeySetRedacted')
+                        : t('settings.ai.apiKeyNotSet')}
+                    </span>
+                    {data?.apiKeyPresent && data.provider === provider && !clearKey ? (
+                      <button
+                        type="button"
+                        className="btn-link small"
+                        onClick={() => {
+                          setClearKey(true);
+                          setApiKey('');
+                        }}
+                      >
+                        {t('settings.ai.clearKey')}
+                      </button>
+                    ) : null}
+                  </div>
+                </div>
+                <SecretInput
+                  id="ai-search-api-key"
+                  value={apiKey}
+                  onChange={(v) => {
+                    setApiKey(v);
+                    if (v) setClearKey(false);
+                  }}
+                  ariaLabel={t('settings.ai.searchApiKey')}
+                  placeholder={t('settings.ai.searchApiKeyPlaceholder')}
+                />
+              </div>
+            ) : null}
+          </div>
+
+          {error ? (
+            <div className="banner banner-danger" role="alert">
+              {error}
+            </div>
+          ) : null}
+
+          <div className="row" style={{ justifyContent: 'flex-end' }}>
+            <button type="button" className="btn btn-primary btn-sm" disabled={saving} onClick={() => void handleSave()}>
+              {saving ? t('common.saving') : t('settings.ai.searchSave')}
+            </button>
+          </div>
+        </div>
+      </div>
+    </section>
   );
 }
 

@@ -293,6 +293,52 @@ test('AI workspace lookup tools enforce privacy boundary and stream multi-round 
     assert.ok(toolMsg.content.includes('Nginx 反向代理踩坑记录'));
     assert.equal(toolMsg.content.includes('私人日记'), false);
 
+    // Web search settings encryption & validation (SearXNG local mock)
+    const defaultSearchCfg = svc.handlers.aiSearchSettingsGet();
+    assert.equal(defaultSearchCfg.provider, 'auto');
+    assert.equal(defaultSearchCfg.apiKeyPresent, false);
+
+    const savedTavily = svc.handlers.aiSearchSettingsSet({
+      provider: 'tavily',
+      apiKey: 'tvly-super-secret-search-key-1234',
+    });
+    assert.equal(savedTavily.provider, 'tavily');
+    assert.equal(savedTavily.apiKeyPresent, true);
+    // Secret must never appear in plaintext inside workspace.db
+    const dbRaw = fs.readFileSync(svc.dbPath, 'utf8');
+    assert.equal(dbRaw.includes('tvly-super-secret-search-key-1234'), false);
+
+    // Mock SearXNG server to test web_search end-to-end offline
+    const searxServer = http.createServer((req, res) => {
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(
+        JSON.stringify({
+          results: [
+            {
+              title: 'WinShun - Windows Launcher',
+              url: 'https://github.com/LingCore/WinShun',
+              content: '免费开源的 Windows 快速搜索启动器',
+            },
+          ],
+        }),
+      );
+    });
+    await new Promise((resolve) => searxServer.listen(0, '127.0.0.1', resolve));
+    const searxPort = searxServer.address().port;
+    try {
+      svc.handlers.aiSearchSettingsSet({
+        provider: 'searxng',
+        baseUrl: `http://127.0.0.1:${searxPort}`,
+      });
+      const webSearchToolRes = await svc.executeAiWorkspaceTool('web_search', { query: 'winshun', limit: 3 });
+      assert.equal(webSearchToolRes.result.provider, 'searxng');
+      assert.equal(webSearchToolRes.result.results.length, 1);
+      assert.equal(webSearchToolRes.result.results[0].url, 'https://github.com/LingCore/WinShun');
+      assert.ok(webSearchToolRes.summary.includes('SearXNG'));
+    } finally {
+      searxServer.close();
+    }
+
     svc.shutdown();
   } finally {
     upstream.close();

@@ -283,6 +283,8 @@ export const httpClient: ApiClient = {
 
   aiSettingsGet: () => rpc('aiSettingsGet'),
   aiSettingsSet: (request) => rpc('aiSettingsSet', request),
+  aiSearchSettingsGet: () => rpc('aiSearchSettingsGet'),
+  aiSearchSettingsSet: (request) => rpc('aiSearchSettingsSet', request),
   aiProviderList: () => rpc('aiProviderList'),
   aiProviderUpsert: (request) => rpc('aiProviderUpsert', request),
   aiProviderDelete: (request) => rpc('aiProviderDelete', request),

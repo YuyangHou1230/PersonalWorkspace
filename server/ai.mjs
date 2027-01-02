@@ -384,12 +384,21 @@ function isBlockedWebHost(hostname) {
 
 function decodeHtmlEntities(str = '') {
   return String(str)
+    .replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, '$1')
+    .replace(/&#x([0-9a-f]+);/gi, (_, hex) => {
+      const code = parseInt(hex, 16);
+      return Number.isFinite(code) ? String.fromCodePoint(code) : '';
+    })
+    .replace(/&#(\d+);/g, (_, dec) => {
+      const code = parseInt(dec, 10);
+      return Number.isFinite(code) ? String.fromCodePoint(code) : '';
+    })
     .replace(/&amp;/gi, '&')
     .replace(/&lt;/gi, '<')
     .replace(/&gt;/gi, '>')
     .replace(/&quot;/gi, '"')
     .replace(/&#39;|&apos;/gi, "'")
-    .replace(/&nbsp;/gi, ' ')
+    .replace(/&(nbsp|ensp|emsp);/gi, ' ')
     .replace(/\s+/g, ' ')
     .trim();
 }
@@ -456,17 +465,37 @@ export async function fetchPublicWebpageInfo(rawUrl) {
 
   const host = parsed.hostname.toLowerCase().replace(/^www\./, '');
   const segs = parsed.pathname.split('/').filter(Boolean);
+  const GITHUB_RESERVED = new Set([
+    'search',
+    'topics',
+    'explore',
+    'trending',
+    'orgs',
+    'users',
+    'marketplace',
+    'settings',
+    'login',
+    'signup',
+    'issues',
+    'pulls',
+    'notifications',
+    'features',
+    'pricing',
+    'about',
+  ]);
 
   // Fast path: GitHub repository metadata + README via public GitHub API
-  if (host === 'github.com' && segs.length >= 2) {
+  if (host === 'github.com' && segs.length >= 2 && !GITHUB_RESERVED.has(segs[0].toLowerCase())) {
     const owner = segs[0];
     const repo = segs[1].replace(/\.git$/i, '');
     const apiHeaders = {
       Accept: 'application/vnd.github+json',
       'User-Agent': 'PersonalWorkspace/0.2',
     };
+    let repoResp;
+    let readmeResp = null;
     try {
-      const [repoResp, readmeResp] = await Promise.all([
+      [repoResp, readmeResp] = await Promise.all([
         fetch(`https://api.github.com/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}`, {
           headers: apiHeaders,
           signal: AbortSignal.timeout(10_000),
@@ -476,30 +505,38 @@ export async function fetchPublicWebpageInfo(rawUrl) {
           signal: AbortSignal.timeout(10_000),
         }).catch(() => null),
       ]);
-
-      if (repoResp.ok) {
-        const info = await repoResp.json();
-        let readmeExcerpt = '';
-        if (readmeResp && readmeResp.ok) {
-          const rawMd = await readmeResp.text();
-          readmeExcerpt = rawMd.replace(/!\[[^\]]*\]\([^)]*\)/g, '').trim().slice(0, 2200);
-        }
-        return {
-          source: 'github',
-          url: info.html_url || parsed.toString(),
-          name: info.name || repo,
-          fullName: info.full_name || `${owner}/${repo}`,
-          description: info.description || '',
-          homepage: info.homepage || '',
-          language: info.language || '',
-          topics: Array.isArray(info.topics) ? info.topics.slice(0, 10) : [],
-          stars: typeof info.stargazers_count === 'number' ? info.stargazers_count : null,
-          license: info.license?.spdx_id || '',
-          readmeExcerpt,
-        };
-      }
     } catch {
-      // Fall through to generic HTML metadata fetch
+      repoResp = null;
+    }
+
+    if (repoResp?.ok) {
+      const info = await repoResp.json();
+      let readmeExcerpt = '';
+      if (readmeResp && readmeResp.ok) {
+        const rawMd = await readmeResp.text();
+        readmeExcerpt = rawMd.replace(/!\[[^\]]*\]\([^)]*\)/g, '').trim().slice(0, 2200);
+      }
+      return {
+        source: 'github',
+        url: info.html_url || parsed.toString(),
+        name: info.name || repo,
+        fullName: info.full_name || `${owner}/${repo}`,
+        description: info.description || '',
+        homepage: info.homepage || '',
+        language: info.language || '',
+        topics: Array.isArray(info.topics) ? info.topics.slice(0, 10) : [],
+        stars: typeof info.stargazers_count === 'number' ? info.stargazers_count : null,
+        license: info.license?.spdx_id || '',
+        readmeExcerpt,
+      };
+    }
+    if (repoResp && repoResp.status === 404) {
+      throw new ServerApiError(
+        'NOT_FOUND',
+        `未找到 GitHub 仓库 ${owner}/${repo}，请改用 search_github_repos 搜索准确仓库名`,
+        false,
+        404,
+      );
     }
   }
 
@@ -545,4 +582,274 @@ export async function fetchPublicWebpageInfo(rawUrl) {
     description: summary.description,
     excerpt: summary.excerpt,
   };
+}
+
+const BROWSER_UA =
+  'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
+
+/**
+ * Searches public GitHub repositories via GitHub REST Search API.
+ */
+export async function searchGitHubRepositories(rawQuery, limit = 5) {
+  const query = String(rawQuery ?? '').trim();
+  if (!query) {
+    throw new ServerApiError('VALIDATION', '搜索关键词不能为空', false);
+  }
+  const perPage = Math.min(10, Math.max(1, Number(limit) || 5));
+  let resp;
+  try {
+    resp = await fetch(
+      `https://api.github.com/search/repositories?q=${encodeURIComponent(query)}&per_page=${perPage}`,
+      {
+        method: 'GET',
+        headers: {
+          Accept: 'application/vnd.github+json',
+          'User-Agent': 'PersonalWorkspace/0.2',
+        },
+        signal: AbortSignal.timeout(10_000),
+      },
+    );
+  } catch (err) {
+    if (err?.name === 'TimeoutError' || err?.name === 'AbortError') {
+      throw new ServerApiError('AI_TIMEOUT', '搜索 GitHub 超时', true, 504);
+    }
+    throw new ServerApiError('AI_PROVIDER_ERROR', '无法连接 GitHub 搜索接口', true, 502);
+  }
+  if (!resp.ok) {
+    if (resp.status === 403 || resp.status === 429) {
+      throw new ServerApiError('AI_RATE_LIMITED', 'GitHub 搜索接口暂时限流，请稍后再试', true, 429);
+    }
+    throw new ServerApiError('AI_PROVIDER_ERROR', `GitHub 搜索接口返回 HTTP ${resp.status}`, false, 502);
+  }
+  const data = await resp.json();
+  const items = Array.isArray(data?.items) ? data.items : [];
+  return {
+    query,
+    totalCount: typeof data?.total_count === 'number' ? data.total_count : items.length,
+    repositories: items.slice(0, perPage).map((r) => ({
+      fullName: r.full_name || '',
+      name: r.name || '',
+      owner: r.owner?.login || '',
+      url: r.html_url || '',
+      homepage: r.homepage || '',
+      description: String(r.description || '').slice(0, 400),
+      language: r.language || '',
+      stars: typeof r.stargazers_count === 'number' ? r.stargazers_count : 0,
+      topics: Array.isArray(r.topics) ? r.topics.slice(0, 8) : [],
+      updatedAt: r.updated_at || '',
+    })),
+  };
+}
+
+function parseBingRssItems(xml, limit) {
+  const results = [];
+  const itemMatches = xml.matchAll(/<item>([\s\S]*?)<\/item>/gi);
+  for (const m of itemMatches) {
+    const block = m[1];
+    const title = decodeHtmlEntities(block.match(/<title>([\s\S]*?)<\/title>/i)?.[1] ?? '');
+    const url = decodeHtmlEntities(block.match(/<link>([\s\S]*?)<\/link>/i)?.[1] ?? '');
+    const snippet = decodeHtmlEntities(block.match(/<description>([\s\S]*?)<\/description>/i)?.[1] ?? '').slice(0, 320);
+    if (title && /^https?:\/\//i.test(url)) {
+      results.push({ title, url, snippet });
+      if (results.length >= limit) break;
+    }
+  }
+  return results;
+}
+
+function parseBingHtmlItems(html, limit) {
+  const results = [];
+  const blocks = html.split(/<li[^>]+class="[^"]*\bb_algo\b[^"]*"/i).slice(1);
+  for (const b of blocks) {
+    const linkMatch = b.match(/<h2[^>]*>[\s\S]*?<a[^>]+href="([^"]+)"[^>]*>([\s\S]*?)<\/a>/i);
+    if (!linkMatch) continue;
+    const url = decodeHtmlEntities(linkMatch[1]);
+    const title = decodeHtmlEntities(linkMatch[2].replace(/<[^>]+>/g, ' '));
+    const snippetRaw = b.match(/<p[^>]*>([\s\S]*?)<\/p>/i)?.[1] ?? '';
+    const snippet = decodeHtmlEntities(snippetRaw.replace(/<[^>]+>/g, ' ')).slice(0, 320);
+    if (title && /^https?:\/\//i.test(url)) {
+      results.push({ title, url, snippet });
+      if (results.length >= limit) break;
+    }
+  }
+  return results;
+}
+
+async function searchViaBing(query, limit) {
+  const headers = {
+    'User-Agent': BROWSER_UA,
+    'Accept-Language': 'zh-CN,zh;q=0.9,en;q=0.8',
+  };
+  try {
+    const rssResp = await fetch(`https://cn.bing.com/search?format=rss&q=${encodeURIComponent(query)}`, {
+      headers,
+      signal: AbortSignal.timeout(10_000),
+    });
+    if (rssResp.ok) {
+      const xml = await rssResp.text();
+      const rssItems = parseBingRssItems(xml, limit);
+      if (rssItems.length > 0) {
+        return { provider: 'bing', query, results: rssItems };
+      }
+    }
+  } catch {
+    // fall through to HTML search
+  }
+
+  let htmlResp;
+  try {
+    htmlResp = await fetch(`https://cn.bing.com/search?q=${encodeURIComponent(query)}`, {
+      headers,
+      signal: AbortSignal.timeout(10_000),
+    });
+  } catch (err) {
+    if (err?.name === 'TimeoutError' || err?.name === 'AbortError') {
+      throw new ServerApiError('AI_TIMEOUT', '联网搜索超时', true, 504);
+    }
+    throw new ServerApiError('AI_PROVIDER_ERROR', '无法连接默认搜索引擎', true, 502);
+  }
+  if (!htmlResp.ok) {
+    throw new ServerApiError('AI_PROVIDER_ERROR', `搜索引擎返回 HTTP ${htmlResp.status}`, true, 502);
+  }
+  const html = await htmlResp.text();
+  return { provider: 'bing', query, results: parseBingHtmlItems(html, limit) };
+}
+
+async function searchViaTavily(query, limit, apiKey) {
+  if (!apiKey) {
+    throw new ServerApiError('AI_NOT_CONFIGURED', 'Tavily 搜索尚未配置 API Key', false);
+  }
+  let resp;
+  try {
+    resp = await fetch('https://api.tavily.com/search', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        api_key: apiKey,
+        query,
+        max_results: limit,
+        search_depth: 'basic',
+      }),
+      signal: AbortSignal.timeout(12_000),
+    });
+  } catch (err) {
+    if (err?.name === 'TimeoutError' || err?.name === 'AbortError') {
+      throw new ServerApiError('AI_TIMEOUT', 'Tavily 搜索超时', true, 504);
+    }
+    throw new ServerApiError('AI_PROVIDER_ERROR', '无法连接 Tavily 搜索服务', true, 502);
+  }
+  if (!resp.ok) {
+    throw new ServerApiError('AI_PROVIDER_ERROR', `Tavily 搜索返回 HTTP ${resp.status}`, false, 502);
+  }
+  const data = await resp.json();
+  const rows = Array.isArray(data?.results) ? data.results : [];
+  return {
+    provider: 'tavily',
+    query,
+    results: rows.slice(0, limit).map((r) => ({
+      title: String(r.title || '').trim(),
+      url: String(r.url || '').trim(),
+      snippet: String(r.content || r.snippet || '').trim().slice(0, 360),
+    })),
+  };
+}
+
+async function searchViaBocha(query, limit, apiKey) {
+  if (!apiKey) {
+    throw new ServerApiError('AI_NOT_CONFIGURED', '博查搜索尚未配置 API Key', false);
+  }
+  let resp;
+  try {
+    resp = await fetch('https://api.bochaai.com/v1/web-search', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${apiKey}`,
+      },
+      body: JSON.stringify({ query, count: limit, summary: true }),
+      signal: AbortSignal.timeout(12_000),
+    });
+  } catch (err) {
+    if (err?.name === 'TimeoutError' || err?.name === 'AbortError') {
+      throw new ServerApiError('AI_TIMEOUT', '博查搜索超时', true, 504);
+    }
+    throw new ServerApiError('AI_PROVIDER_ERROR', '无法连接博查搜索服务', true, 502);
+  }
+  if (!resp.ok) {
+    throw new ServerApiError('AI_PROVIDER_ERROR', `博查搜索返回 HTTP ${resp.status}`, false, 502);
+  }
+  const data = await resp.json();
+  const rows = Array.isArray(data?.data?.webPages?.value)
+    ? data.data.webPages.value
+    : Array.isArray(data?.webPages?.value)
+      ? data.webPages.value
+      : [];
+  return {
+    provider: 'bocha',
+    query,
+    results: rows.slice(0, limit).map((r) => ({
+      title: String(r.name || r.title || '').trim(),
+      url: String(r.url || '').trim(),
+      snippet: String(r.summary || r.snippet || '').trim().slice(0, 360),
+    })),
+  };
+}
+
+async function searchViaSearxng(query, limit, baseUrl) {
+  const cleanBase = String(baseUrl ?? '').trim().replace(/\/+$/, '');
+  if (!cleanBase || !/^https?:\/\//i.test(cleanBase)) {
+    throw new ServerApiError('VALIDATION', 'SearXNG 地址须为有效的 http/https 网址', false);
+  }
+  let resp;
+  try {
+    resp = await fetch(`${cleanBase}/search?format=json&q=${encodeURIComponent(query)}`, {
+      headers: { Accept: 'application/json', 'User-Agent': 'PersonalWorkspace/0.2' },
+      signal: AbortSignal.timeout(12_000),
+    });
+  } catch (err) {
+    if (err?.name === 'TimeoutError' || err?.name === 'AbortError') {
+      throw new ServerApiError('AI_TIMEOUT', 'SearXNG 搜索超时', true, 504);
+    }
+    throw new ServerApiError('AI_PROVIDER_ERROR', '无法连接 SearXNG 实例', true, 502);
+  }
+  if (!resp.ok) {
+    throw new ServerApiError('AI_PROVIDER_ERROR', `SearXNG 返回 HTTP ${resp.status}`, false, 502);
+  }
+  const data = await resp.json();
+  const rows = Array.isArray(data?.results) ? data.results : [];
+  return {
+    provider: 'searxng',
+    query,
+    results: rows.slice(0, limit).map((r) => ({
+      title: String(r.title || '').trim(),
+      url: String(r.url || '').trim(),
+      snippet: String(r.content || r.snippet || '').trim().slice(0, 360),
+    })),
+  };
+}
+
+/**
+ * Pluggable web search for AI agents.
+ * Supports built-in zero-config Bing search, Tavily, Bocha (博查), and self-hosted SearXNG.
+ */
+export async function searchWeb(rawQuery, options = {}) {
+  const query = String(rawQuery ?? '').trim();
+  if (!query) {
+    throw new ServerApiError('VALIDATION', '搜索关键词不能为空', false);
+  }
+  const limit = Math.min(8, Math.max(1, Number(options.limit) || 5));
+  const rawProvider = String(options.provider ?? 'auto').trim().toLowerCase();
+  const apiKey = String(options.apiKey ?? '').trim();
+  const baseUrl = String(options.baseUrl ?? '').trim();
+
+  if (rawProvider === 'tavily') {
+    return searchViaTavily(query, limit, apiKey);
+  }
+  if (rawProvider === 'bocha') {
+    return searchViaBocha(query, limit, apiKey);
+  }
+  if (rawProvider === 'searxng') {
+    return searchViaSearxng(query, limit, baseUrl);
+  }
+  return searchViaBing(query, limit);
 }

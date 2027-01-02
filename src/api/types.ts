@@ -848,6 +848,21 @@ export interface AiTestResult {
   latencyMs?: number;
 }
 
+export type AiSearchProvider = 'auto' | 'bing' | 'tavily' | 'bocha' | 'searxng';
+
+export interface AiSearchSettings {
+  provider: AiSearchProvider;
+  baseUrl: string;
+  apiKeyPresent: boolean;
+}
+
+export interface AiSearchSettingsSetRequest {
+  provider: AiSearchProvider;
+  baseUrl?: string;
+  apiKey?: string;
+  clearApiKey?: boolean;
+}
+
 export interface AiProviderConfig {
   id: string;
   preset?: string | null;
@@ -1467,6 +1482,8 @@ export interface ApiClient {
 
   aiSettingsGet(): Promise<AiSettings>;
   aiSettingsSet(request: AiSettingsSetRequest): Promise<AiSettings>;
+  aiSearchSettingsGet?(): Promise<AiSearchSettings>;
+  aiSearchSettingsSet?(request: AiSearchSettingsSetRequest): Promise<AiSearchSettings>;
   aiProviderList(): Promise<AiProviderListResult>;
   aiProviderUpsert(request: AiProviderUpsertRequest): Promise<AiProviderMutationResult>;
   aiProviderDelete(request: AiProviderDeleteRequest): Promise<AiProviderDeleteResult>;

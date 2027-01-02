@@ -13,6 +13,7 @@ ENV NODE_ENV=production
 ENV HOST=0.0.0.0
 ENV PORT=3180
 ENV PW_DATA_DIR=/app/server/data
+ENV NODE_USE_ENV_PROXY=1
 
 COPY --from=builder /app/package.json ./package.json
 COPY --from=builder /app/dist ./dist

@@ -17,6 +17,7 @@ export const queryKeys = {
   links: (id: string) => ['links', id] as const,
   drafts: (kind: DraftKind) => ['drafts', kind] as const,
   aiSettings: ['aiSettings'] as const,
+  aiSearchSettings: ['aiSearchSettings'] as const,
   aiProviders: ['aiProviders'] as const,
   aiLogs: ['aiLogs'] as const,
   tasks: ['tasks'] as const,

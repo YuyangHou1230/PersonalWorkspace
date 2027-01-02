@@ -17,6 +17,8 @@ import {
   fetchUpstreamModels,
   isLocalAiUrl,
   normalizeAiBaseUrl,
+  searchGitHubRepositories,
+  searchWeb,
   streamUpstreamChat,
   urlOrigin,
 } from './ai.mjs';
@@ -423,9 +425,41 @@ export function createWorkspaceService({ dataDir }) {
     {
       type: 'function',
       function: {
+        name: 'search_github_repos',
+        description:
+          '搜索 GitHub 开源仓库，返回最匹配的仓库全名（owner/repo）、链接、Star 数、语言、简介与官网。当用户提到 GitHub 软件名或开源项目但没有提供完整仓库链接时，必须优先调用此工具找到真实仓库，再调用 fetch_webpage_info 读取 README。',
+        parameters: {
+          type: 'object',
+          properties: {
+            query: { type: 'string', description: '仓库名、软件名或关键词，例如 winshun' },
+            limit: { type: 'number', description: '返回条数（1-8，默认 5）' },
+          },
+          required: ['query'],
+        },
+      },
+    },
+    {
+      type: 'function',
+      function: {
+        name: 'web_search',
+        description:
+          '执行联网网页搜索，返回最相关的网页标题、网址与摘要。当用户询问不带完整链接的软件官网、工具介绍、技术文档或最新公开信息时，先调用此工具找到准确网址，再按需调用 fetch_webpage_info 读取正文。',
+        parameters: {
+          type: 'object',
+          properties: {
+            query: { type: 'string', description: '搜索关键词' },
+            limit: { type: 'number', description: '返回条数（1-8，默认 5）' },
+          },
+          required: ['query'],
+        },
+      },
+    },
+    {
+      type: 'function',
+      function: {
         name: 'fetch_webpage_info',
         description:
-          '抓取公开网页或 GitHub 仓库的真实标题、简介、标签与 README 摘要。当用户提供软件官网或 GitHub 链接要求收录软件或总结网页时，必须先调用此工具获取真实信息再提炼用途，不要猜测或写“用途待补充”。',
+          '抓取公开网页或 GitHub 仓库的真实标题、简介、标签与 README 摘要。当用户提供软件官网或 GitHub 链接（或已通过 search_github_repos / web_search 查到链接）要求收录软件或总结网页时，必须先调用此工具获取真实信息再提炼用途，不要猜测网址或写“用途待补充”。',
         parameters: {
           type: 'object',
           properties: {
@@ -436,6 +470,39 @@ export function createWorkspaceService({ dataDir }) {
       },
     },
   ];
+
+  function loadWebSearchConfig() {
+    const stored = getKv(db, 'ai_search_settings');
+    const validProviders = new Set(['auto', 'bing', 'tavily', 'bocha', 'searxng']);
+    const envProvider = String(process.env.PW_SEARCH_PROVIDER || '').trim().toLowerCase();
+    const provider =
+      stored?.provider && validProviders.has(stored.provider)
+        ? stored.provider
+        : validProviders.has(envProvider)
+          ? envProvider
+          : 'auto';
+    const baseUrl = String(stored?.baseUrl ?? process.env.PW_SEARCH_BASE_URL ?? '').trim();
+    let apiKey = '';
+    if (stored?.keyIv && stored?.keyTag && stored?.keyCiphertext) {
+      try {
+        apiKey = decryptBuffer(
+          serverKey,
+          { iv: stored.keyIv, tag: stored.keyTag, ciphertext: stored.keyCiphertext },
+          `ai-search:${provider}`,
+        ).toString('utf8');
+      } catch {
+        apiKey = '';
+      }
+    } else if (!stored?.keyCleared && process.env.PW_SEARCH_API_KEY) {
+      apiKey = String(process.env.PW_SEARCH_API_KEY).trim();
+    }
+    return {
+      provider,
+      baseUrl,
+      apiKey,
+      apiKeyPresent: Boolean(apiKey),
+    };
+  }
 
   async function executeAiWorkspaceTool(toolName, rawArgs) {
     let args = {};
@@ -710,6 +777,60 @@ export function createWorkspaceService({ dataDir }) {
       };
     }
 
+    if (toolName === 'search_github_repos') {
+      const q = String(args.query ?? '').trim();
+      const limit = Math.min(8, Math.max(1, Number(args.limit) || 5));
+      try {
+        const res = await searchGitHubRepositories(q, limit);
+        const top = res.repositories[0];
+        const summary =
+          res.repositories.length === 0
+            ? '未找到匹配仓库'
+            : `命中 ${res.repositories.length} 个仓库${top ? `（首选 ${top.fullName} ★ ${top.stars}）` : ''}`;
+        return {
+          label: `搜索 GitHub「${q.slice(0, 36)}」`,
+          summary,
+          result: res,
+        };
+      } catch (err) {
+        return {
+          label: `搜索 GitHub「${q.slice(0, 36)}」`,
+          summary: err instanceof ServerApiError ? err.message : 'GitHub 搜索失败',
+          result: { error: err instanceof ServerApiError ? err.message : 'GitHub 搜索失败' },
+        };
+      }
+    }
+
+    if (toolName === 'web_search') {
+      const q = String(args.query ?? '').trim();
+      const limit = Math.min(8, Math.max(1, Number(args.limit) || 5));
+      const cfg = loadWebSearchConfig();
+      const providerLabels = { bing: 'Bing', tavily: 'Tavily', bocha: '博查', searxng: 'SearXNG' };
+      try {
+        const res = await searchWeb(q, {
+          provider: cfg.provider,
+          baseUrl: cfg.baseUrl,
+          apiKey: cfg.apiKey,
+          limit,
+        });
+        const engineName = providerLabels[res.provider] || res.provider;
+        return {
+          label: `联网搜索「${q.slice(0, 36)}」`,
+          summary:
+            res.results.length === 0
+              ? `无结果（${engineName}）`
+              : `命中 ${res.results.length} 条（${engineName}）`,
+          result: res,
+        };
+      } catch (err) {
+        return {
+          label: `联网搜索「${q.slice(0, 36)}」`,
+          summary: err instanceof ServerApiError ? err.message : '联网搜索失败',
+          result: { error: err instanceof ServerApiError ? err.message : '联网搜索失败' },
+        };
+      }
+    }
+
     if (toolName === 'fetch_webpage_info') {
       const targetUrl = String(args.url ?? '').trim();
       let shortLabel = targetUrl.replace(/^https?:\/\//i, '').slice(0, 42);
@@ -776,10 +897,11 @@ export function createWorkspaceService({ dataDir }) {
     ];
     if (allowTools) {
       systemPromptLines.push(
-        '你可以使用以下只读工具主动查询工作台真实数据或抓取网页简介：search_notes、read_note、list_tasks、search_software、get_software_detail、list_folders_and_tags、get_workspace_overview、fetch_webpage_info。',
+        '你可以使用以下只读工具主动查询工作台真实数据、联网搜索或抓取网页简介：search_notes、read_note、list_tasks、search_software、get_software_detail、list_folders_and_tags、get_workspace_overview、search_github_repos、web_search、fetch_webpage_info。',
         '重要规则：',
-        '- 当用户提供 GitHub 仓库或软件官网链接要求收录/补全软件时，必须先调用 fetch_webpage_info 读取真实简介/README，再用简洁准确的中文提炼 purpose、category、softwareType、platforms、tags，严禁在未抓取时写「用途待补充」。',
-        '- 当用户要求修改/补全已有软件（如“补全之前收录的 XXX 的用途”）时，先用 search_software 找到其 id（必要时配合 fetch_webpage_info），再输出 update_software 卡片。',
+        '- 当用户只给出软件名称（特别是 GitHub 开源项目）而没有提供完整网址时，严禁凭空猜测 github.com/xxx 链接；必须先调用 search_github_repos（GitHub 开源项目）或 web_search（普通软件官网/网页信息）找到真实链接，再用 fetch_webpage_info 读取 README/官网简介，最后用简洁准确的中文提炼 purpose、category、softwareType、platforms、tags 输出收录卡片。',
+        '- 当用户已提供 GitHub 仓库或软件官网链接要求收录/补全软件时，必须先调用 fetch_webpage_info 读取真实简介/README，严禁在未抓取时写「用途待补充」。',
+        '- 当用户要求修改/补全已有软件（如“补全之前收录的 XXX 的用途”）时，先用 search_software 找到其 id（必要时配合 search_github_repos / web_search / fetch_webpage_info），再输出 update_software 卡片。',
         '- 当用户要求完成/勾掉/改期某条待办时，先用 list_tasks 找到其 id，再输出 update_task 卡片。',
         '- 当用户要求新建笔记或软件并希望合理归类时，可调用 list_folders_and_tags 复用已有目录和标签。',
         '- 当用户询问今日安排、近期动态或复盘时，优先调用 get_workspace_overview。',
@@ -824,7 +946,7 @@ export function createWorkspaceService({ dataDir }) {
     const usedFields = ['chat'];
     if (attached) usedFields.push('attachedNote');
     let finalContent = '';
-    const MAX_TOOL_ROUNDS = 4;
+    const MAX_TOOL_ROUNDS = 6;
 
     try {
       for (let round = 0; round < MAX_TOOL_ROUNDS; round += 1) {
@@ -872,6 +994,8 @@ export function createWorkspaceService({ dataDir }) {
             get_software_detail: '正在读取软件详情…',
             list_folders_and_tags: '正在读取目录与标签…',
             get_workspace_overview: '正在汇总工作台概览…',
+            search_github_repos: '正在搜索 GitHub 仓库…',
+            web_search: '正在联网搜索…',
             fetch_webpage_info: '正在读取网页简介…',
           };
           if (emit) {
@@ -2294,6 +2418,65 @@ export function createWorkspaceService({ dataDir }) {
 
     async aiChat(req = {}) {
       return runAiChatStream(req);
+    },
+
+    aiSearchSettingsGet() {
+      const cfg = loadWebSearchConfig();
+      return {
+        provider: cfg.provider,
+        baseUrl: cfg.baseUrl,
+        apiKeyPresent: cfg.apiKeyPresent,
+      };
+    },
+
+    aiSearchSettingsSet(req = {}) {
+      const validProviders = new Set(['auto', 'bing', 'tavily', 'bocha', 'searxng']);
+      const provider = String(req.provider ?? 'auto').trim().toLowerCase();
+      if (!validProviders.has(provider)) {
+        throw new ServerApiError('VALIDATION', '不支持的搜索引擎类型', false);
+      }
+      const baseUrl = String(req.baseUrl ?? '').trim().replace(/\/+$/, '');
+      if (provider === 'searxng' && (!baseUrl || !/^https?:\/\//i.test(baseUrl))) {
+        throw new ServerApiError('VALIDATION', '使用 SearXNG 时请填写有效的 http/https 地址', false);
+      }
+      if (req.apiKey && req.clearApiKey) {
+        throw new ServerApiError('VALIDATION', '不能同时设置和清除搜索 API Key', false);
+      }
+
+      const prev = getKv(db, 'ai_search_settings') || {};
+      let keyIv = prev.provider === provider ? prev.keyIv ?? null : null;
+      let keyTag = prev.provider === provider ? prev.keyTag ?? null : null;
+      let keyCiphertext = prev.provider === provider ? prev.keyCiphertext ?? null : null;
+      let keyCleared = Boolean(prev.keyCleared);
+
+      if (req.clearApiKey) {
+        keyIv = null;
+        keyTag = null;
+        keyCiphertext = null;
+        keyCleared = true;
+      } else if (req.apiKey && String(req.apiKey).trim()) {
+        const enc = encryptBuffer(serverKey, String(req.apiKey).trim(), `ai-search:${provider}`);
+        keyIv = enc.iv;
+        keyTag = enc.tag;
+        keyCiphertext = enc.ciphertext;
+        keyCleared = false;
+      }
+
+      setKv(db, 'ai_search_settings', {
+        provider,
+        baseUrl,
+        keyIv,
+        keyTag,
+        keyCiphertext,
+        keyCleared,
+        updatedAt: nowIso(),
+      });
+      const next = loadWebSearchConfig();
+      return {
+        provider: next.provider,
+        baseUrl: next.baseUrl,
+        apiKeyPresent: next.apiKeyPresent,
+      };
     },
 
     aiLogList() {
