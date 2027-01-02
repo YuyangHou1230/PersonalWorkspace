@@ -1409,13 +1409,18 @@ pre.code-block {
 
 .markdown-preview ul.contains-task-list {
   list-style: none;
-  padding-left: 0.25em;
+  padding-left: 0;
+}
+
+.markdown-preview ul ul.contains-task-list,
+.markdown-preview ol ul.contains-task-list {
+  padding-left: 1.5em;
 }
 
 .markdown-preview li.task-list-item {
-  display: flex;
-  align-items: flex-start;
-  gap: 8px;
+  position: relative;
+  padding-left: 1.75em;
+  display: block;
 }
 
 .markdown-preview input[type='checkbox'] {
@@ -1424,15 +1429,18 @@ pre.code-block {
   vertical-align: middle;
 }
 
-.markdown-preview li.task-list-item > input[type='checkbox'] {
-  margin-top: 5px;
-  margin-right: 0;
+.markdown-preview li.task-list-item > input[type='checkbox'],
+.markdown-preview li.task-list-item > p:first-child > input[type='checkbox'] {
+  position: absolute;
+  left: 0;
+  top: 0.36em;
+  margin: 0;
   width: 15px;
   height: 15px;
-  flex: none;
 }
 
-.markdown-preview li.task-list-item:has(> input[type='checkbox']:checked) {
+.markdown-preview li.task-list-item:has(> input[type='checkbox']:checked),
+.markdown-preview li.task-list-item:has(> p:first-child > input[type='checkbox']:checked) {
   color: var(--text-muted);
   text-decoration: line-through;
   text-decoration-color: var(--text-faint);
