@@ -82,6 +82,19 @@ export function openWorkspaceDb(dataDir) {
 
     CREATE INDEX IF NOT EXISTS idx_note_versions_item ON note_versions(item_id, version_no DESC);
 
+    CREATE TABLE IF NOT EXISTS attachments (
+      id TEXT PRIMARY KEY,
+      item_id TEXT NOT NULL,
+      name TEXT NOT NULL,
+      size INTEGER NOT NULL DEFAULT 0,
+      content_type TEXT NOT NULL DEFAULT 'application/octet-stream',
+      storage_name TEXT NOT NULL,
+      created_at TEXT NOT NULL,
+      FOREIGN KEY (item_id) REFERENCES items(id) ON DELETE CASCADE
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_attachments_item ON attachments(item_id, created_at ASC);
+
     CREATE TABLE IF NOT EXISTS software (
       item_id TEXT PRIMARY KEY,
       software_type TEXT NOT NULL DEFAULT 'desktop',

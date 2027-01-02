@@ -327,6 +327,8 @@ export interface AttachmentAddRequest {
   name?: string;
   size?: number;
   contentType?: string;
+  /** Optional browser File object used in HTTP/Web mode for direct binary upload. */
+  file?: File;
 }
 
 export interface AttachmentRemoveRequest {

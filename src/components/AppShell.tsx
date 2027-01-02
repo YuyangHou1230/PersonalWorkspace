@@ -18,7 +18,7 @@ import {
 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { Navigate, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
-import { api, apiMode, errorMessage, getServerUrl, needsServerSetup } from '@/api/client';
+import { api, apiMode, errorCode, errorMessage, getServerUrl, needsServerSetup } from '@/api/client';
 import { AiSidebar } from '@/features/ai/AiSidebar';
 import { SearchBox } from '@/features/search/SearchBox';
 import { NativeMobileBridge } from '@/features/shell/NativeMobileBridge';
@@ -198,6 +198,20 @@ export function AppShell() {
   }
 
   if (apiMode === 'http' && appStatusQuery.isError && !appStatusQuery.data) {
+    const errCode = errorCode(appStatusQuery.error);
+    const isAuthError = errCode === 'UNAUTHORIZED';
+    const isRateLimited = errCode === 'RATE_LIMITED';
+    const title = isAuthError
+      ? t('connectServer.authRequiredTitle')
+      : isRateLimited
+        ? t('connectServer.rateLimitedTitle')
+        : t('connectServer.unreachableTitle');
+    const desc = isAuthError
+      ? t('connectServer.authRequiredDesc', { url: getServerUrl() })
+      : isRateLimited
+        ? t('connectServer.rateLimitedDesc')
+        : t('connectServer.unreachableDesc', { url: getServerUrl() });
+    const actionLabel = isAuthError ? t('connectServer.enterToken') : t('connectServer.changeServer');
     return (
       <div
         style={{
@@ -218,17 +232,17 @@ export function AppShell() {
         >
           <div className="stack" style={{ gap: 12, alignItems: 'center' }}>
             <div className="strong" style={{ fontSize: 16 }}>
-              {t('connectServer.unreachableTitle')}
+              {title}
             </div>
             <div className="small muted" style={{ lineHeight: 1.55 }}>
-              {t('connectServer.unreachableDesc', { url: getServerUrl() })}
+              {desc}
             </div>
             <div className="row" style={{ gap: 8, marginTop: 6, flexWrap: 'wrap', justifyContent: 'center' }}>
               <button type="button" className="btn" onClick={() => void appStatusQuery.refetch()}>
                 {t('common.retry')}
               </button>
               <button type="button" className="btn btn-primary" onClick={() => navigate('/connect-server')}>
-                {t('connectServer.changeServer')}
+                {actionLabel}
               </button>
             </div>
           </div>

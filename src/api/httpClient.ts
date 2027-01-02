@@ -89,6 +89,8 @@ export interface ServerHealthResult {
   service?: string;
   version?: string;
   authRequired?: boolean;
+  authValid?: boolean;
+  rateLimited?: boolean;
   latencyMs: number;
   error?: string;
 }
@@ -105,12 +107,43 @@ export async function checkServerHealth(baseUrl?: string, token?: string): Promi
     if (!resp.ok) {
       return { ok: false, latencyMs, error: `HTTP ${resp.status}` };
     }
-    const data = (await resp.json()) as { ok?: boolean; service?: string; version?: string; authRequired?: boolean };
+    const data = (await resp.json()) as {
+      ok?: boolean;
+      service?: string;
+      version?: string;
+      authRequired?: boolean;
+      authValid?: boolean;
+      rateLimited?: boolean;
+    };
+    if (data.rateLimited) {
+      return {
+        ok: false,
+        service: data.service,
+        version: data.version,
+        authRequired: data.authRequired,
+        authValid: false,
+        rateLimited: true,
+        latencyMs,
+        error: '鉴权失败次数过多，请 5 分钟后再试',
+      };
+    }
+    if (data.authRequired && data.authValid === false) {
+      return {
+        ok: false,
+        service: data.service,
+        version: data.version,
+        authRequired: true,
+        authValid: false,
+        latencyMs,
+        error: authToken ? '服务端访问令牌不正确' : '服务端已开启访问令牌保护，请填写访问令牌',
+      };
+    }
     return {
       ok: Boolean(data.ok),
       service: data.service,
       version: data.version,
       authRequired: data.authRequired,
+      authValid: data.authValid,
       latencyMs,
     };
   } catch {
@@ -185,6 +218,21 @@ const HTTP_CAPABILITIES: ApiCapabilities = {
 };
 
 let clipboardClearTimer: ReturnType<typeof setTimeout> | null = null;
+const pickedBrowserFiles = new Map<string, File>();
+
+function triggerBrowserDownload(fileName: string, content: string | Blob, mimeType = 'application/octet-stream') {
+  if (typeof document === 'undefined' || typeof URL === 'undefined') return;
+  const blob = content instanceof Blob ? content : new Blob([content], { type: mimeType });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = fileName;
+  a.style.display = 'none';
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 10_000);
+}
 
 export const httpClient: ApiClient = {
   capabilities: HTTP_CAPABILITIES,
@@ -217,11 +265,90 @@ export const httpClient: ApiClient = {
   noteVersions: (id) => rpc('noteVersions', { id }),
   noteVersionGet: (request) => rpc('noteVersionGet', request),
   noteVersionRestore: (request) => rpc('noteVersionRestore', request),
-  noteExportMarkdown: async () => unsupported('单篇 Markdown 导出'),
+  async noteExportMarkdown(id, _targetDir, includePrivate = false) {
+    const res = await rpc<{ path: string; fileName: string; content: string }>('noteExportMarkdown', {
+      id,
+      includePrivate,
+    });
+    triggerBrowserDownload(res.fileName || res.path || 'note.md', res.content, 'text/markdown; charset=utf-8');
+    return { path: res.fileName || res.path };
+  },
 
-  attachmentAdd: async () => unsupported('文件附件上传'),
-  attachmentRemove: async () => unsupported('移除附件'),
-  attachmentOpen: async () => unsupported('打开附件'),
+  async attachmentAdd(request) {
+    const file = request.file ?? (request.path ? pickedBrowserFiles.get(request.path) : undefined);
+    if (request.path) pickedBrowserFiles.delete(request.path);
+    if (!file) {
+      throw new ApiError({
+        code: 'VALIDATION',
+        message: '请选择或拖入要上传的文件',
+        retryable: false,
+      });
+    }
+    const baseUrl = getServerUrl();
+    const token = getServerToken();
+    const fileName = request.name || file.name || 'attachment';
+    const headers: Record<string, string> = {
+      'Content-Type': request.contentType || file.type || 'application/octet-stream',
+      'X-File-Name': encodeURIComponent(fileName),
+    };
+    if (token) headers.Authorization = `Bearer ${token}`;
+
+    const resp = await fetch(
+      `${baseUrl}/api/attachments/upload?itemId=${encodeURIComponent(request.itemId)}&name=${encodeURIComponent(fileName)}`,
+      {
+        method: 'POST',
+        headers,
+        body: file,
+      },
+    );
+    let data: unknown = null;
+    try {
+      data = await resp.json();
+    } catch {
+      data = null;
+    }
+    if (!resp.ok) {
+      if (data && typeof data === 'object' && 'code' in data) {
+        throw ApiError.from(data);
+      }
+      throw new ApiError({
+        code: resp.status === 401 ? 'UNAUTHORIZED' : 'INTERNAL',
+        message: `附件上传失败（HTTP ${resp.status}）`,
+        retryable: resp.status >= 500,
+      });
+    }
+    return data as { attachment: import('./types').Attachment };
+  },
+  attachmentRemove: (request) => rpc('attachmentRemove', request),
+  async attachmentOpen(request) {
+    const baseUrl = getServerUrl();
+    const token = getServerToken();
+    const headers: Record<string, string> = {};
+    if (token) headers.Authorization = `Bearer ${token}`;
+    const resp = await fetch(`${baseUrl}/api/attachments/${encodeURIComponent(request.attachmentId)}`, {
+      method: 'GET',
+      headers,
+    });
+    if (!resp.ok) {
+      throw new ApiError({
+        code: resp.status === 401 ? 'UNAUTHORIZED' : resp.status === 404 ? 'NOT_FOUND' : 'INTERNAL',
+        message: `无法打开附件（HTTP ${resp.status}）`,
+        retryable: false,
+      });
+    }
+    const blob = await resp.blob();
+    const cd = resp.headers.get('content-disposition') || '';
+    const match = cd.match(/filename\*=UTF-8''([^;]+)/i);
+    const fileName = match ? decodeURIComponent(match[1]) : 'attachment';
+    const blobUrl = URL.createObjectURL(blob);
+    const opened = window.open(blobUrl, '_blank', 'noopener,noreferrer');
+    if (!opened) {
+      triggerBrowserDownload(fileName, blob);
+    } else {
+      setTimeout(() => URL.revokeObjectURL(blobUrl), 60_000);
+    }
+    return { ok: true };
+  },
 
   softwareGet: (id) => rpc('softwareGet', { id }),
   softwareCreate: (request) => rpc('softwareCreate', request),
@@ -463,11 +590,30 @@ export const httpClient: ApiClient = {
   backupList: () => rpc('backupList'),
   backupDelete: (request) => rpc('backupDelete', request),
   backupSetDir: (request) => rpc('backupSetDir', request),
-  backupDrill: async () => unsupported('在线恢复演练'),
-  backupRestore: async () => unsupported('在线恢复备份'),
+  backupDrill: (request) => rpc('backupDrill', request),
+  backupRestore: (request) => rpc('backupRestore', request),
 
-  exportPreview: async () => unsupported('批量导出'),
-  exportRun: async () => unsupported('批量导出'),
+  exportPreview: (request) => rpc('exportPreview', request),
+  async exportRun(request) {
+    const res = await rpc<{
+      path: string;
+      fileName: string;
+      mimeType: string;
+      content: string;
+      itemsCount: number;
+      attachmentsCount: number;
+    }>('exportRun', request);
+    triggerBrowserDownload(
+      res.fileName || res.path || 'personal-workspace-export.json',
+      res.content,
+      res.mimeType || 'application/json; charset=utf-8',
+    );
+    return {
+      path: res.fileName || res.path,
+      itemsCount: res.itemsCount,
+      attachmentsCount: res.attachmentsCount,
+    };
+  },
 
   settingsGet: () => rpc('settingsGet'),
   settingsSet: (request) => rpc('settingsSet', request),
@@ -487,6 +633,35 @@ export const httpClient: ApiClient = {
     return { ok: true };
   },
   openFolder: async () => unsupported('打开本机文件夹'),
-  pickFile: async () => null,
-  pickDir: async () => null,
+  async pickFile() {
+    if (typeof document === 'undefined') return null;
+    return new Promise((resolve) => {
+      const input = document.createElement('input');
+      input.type = 'file';
+      input.style.display = 'none';
+      let settled = false;
+      const done = (val: { path: string; name: string; size: number } | null) => {
+        if (settled) return;
+        settled = true;
+        input.remove();
+        resolve(val);
+      };
+      input.addEventListener('change', () => {
+        const file = input.files?.[0];
+        if (!file) {
+          done(null);
+          return;
+        }
+        const key = `browser-file://${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+        pickedBrowserFiles.set(key, file);
+        done({ path: key, name: file.name, size: file.size });
+      });
+      input.addEventListener('cancel', () => done(null));
+      document.body.appendChild(input);
+      input.click();
+    });
+  },
+  async pickDir() {
+    return { path: '浏览器下载' };
+  },
 };

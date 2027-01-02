@@ -1096,6 +1096,11 @@ const zhCN: Record<string, string> = {
   'connectServer.connecting': '正在连接…',
   'connectServer.unreachableTitle': '暂时无法连接到服务端',
   'connectServer.unreachableDesc': '当前配置的服务端地址 {url} 无法连通。请检查服务端是否已启动，或更换服务端地址。',
+  'connectServer.authRequiredTitle': '服务端需要访问令牌',
+  'connectServer.authRequiredDesc': '服务端 {url} 已开启访问令牌保护，请输入正确的访问令牌后继续。',
+  'connectServer.enterToken': '填写访问令牌',
+  'connectServer.rateLimitedTitle': '鉴权失败次数过多',
+  'connectServer.rateLimitedDesc': '短时间内多次访问令牌错误，当前 IP 已被临时限流，请 5 分钟后再试。',
   'connectServer.changeServer': '更改服务端地址',
 
   // Vault settings

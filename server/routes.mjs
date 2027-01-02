@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import { fileURLToPath } from 'node:url';
 
 const SERVER_APP_VERSION = (() => {
@@ -89,10 +90,13 @@ function advanceRecurrenceIso(isoStr, repeat) {
 }
 
 export function createWorkspaceService({ dataDir }) {
-  const { db, dbPath } = openWorkspaceDb(dataDir);
+  let { db, dbPath } = openWorkspaceDb(dataDir);
   const serverKey = loadOrCreateServerKey(dataDir);
   const backupDir = path.join(dataDir, 'backups');
+  const attachmentsDir = path.join(dataDir, 'attachments');
   fs.mkdirSync(backupDir, { recursive: true });
+  fs.mkdirSync(attachmentsDir, { recursive: true });
+  const exportPlans = new Map();
 
   // Volatile vault session in memory (zero-filled on lock / shutdown).
   let vaultDek = null;
@@ -1044,6 +1048,82 @@ export function createWorkspaceService({ dataDir }) {
   }
 
   // ---- Note helpers -------------------------------------------------------
+  function listItemAttachments(itemId) {
+    const rows = db
+      .prepare('SELECT id, item_id, name, size, content_type, created_at FROM attachments WHERE item_id = ? ORDER BY created_at ASC')
+      .all(itemId);
+    return rows.map((r) => ({
+      id: r.id,
+      itemId: r.item_id,
+      name: r.name,
+      size: r.size,
+      contentType: r.content_type || 'application/octet-stream',
+      createdAt: r.created_at,
+    }));
+  }
+
+  function sanitizeFilename(raw, fallback = 'untitled') {
+    const cleaned = String(raw ?? '')
+      .replace(/[<>:"/\\|?*\u0000-\u001f]/g, '_')
+      .replace(/\s+/g, ' ')
+      .trim()
+      .slice(0, 120);
+    return cleaned || fallback;
+  }
+
+  function saveAttachmentBuffer({ itemId, name, contentType, buffer }) {
+    const cleanItemId = String(itemId ?? '').trim();
+    const row = db.prepare("SELECT id FROM items WHERE id = ? AND type = 'note' AND deleted_at IS NULL").get(cleanItemId);
+    if (!row) throw new ServerApiError('NOT_FOUND', '未找到目标笔记，无法上传附件', false, 404);
+    if (!Buffer.isBuffer(buffer) || buffer.length === 0) {
+      throw new ServerApiError('VALIDATION', '附件内容为空', false);
+    }
+    if (buffer.length > 20 * 1024 * 1024) {
+      throw new ServerApiError('VALIDATION', '单个附件不能超过 20 MB', false, 413);
+    }
+    const id = randomId('att');
+    const safeName = sanitizeFilename(name, 'attachment');
+    const ext = path.extname(safeName).slice(0, 16);
+    const storageName = `${id}${ext}`;
+    fs.mkdirSync(attachmentsDir, { recursive: true });
+    fs.writeFileSync(path.join(attachmentsDir, storageName), buffer);
+    const createdAt = nowIso();
+    const mime = String(contentType || 'application/octet-stream').trim() || 'application/octet-stream';
+    db.prepare(
+      'INSERT INTO attachments(id, item_id, name, size, content_type, storage_name, created_at) VALUES(?, ?, ?, ?, ?, ?, ?)',
+    ).run(id, cleanItemId, safeName, buffer.length, mime, storageName, createdAt);
+    return {
+      attachment: {
+        id,
+        itemId: cleanItemId,
+        name: safeName,
+        size: buffer.length,
+        contentType: mime,
+        createdAt,
+      },
+    };
+  }
+
+  function getAttachmentFile(attachmentId) {
+    const cleanId = String(attachmentId ?? '').trim();
+    const row = db
+      .prepare('SELECT id, item_id, name, size, content_type, storage_name FROM attachments WHERE id = ?')
+      .get(cleanId);
+    if (!row) throw new ServerApiError('NOT_FOUND', '未找到该附件', false, 404);
+    const filePath = path.join(attachmentsDir, path.basename(row.storage_name));
+    if (!fs.existsSync(filePath)) {
+      throw new ServerApiError('NOT_FOUND', '附件文件在磁盘上不存在', false, 404);
+    }
+    return {
+      id: row.id,
+      itemId: row.item_id,
+      name: row.name,
+      size: row.size,
+      contentType: row.content_type || 'application/octet-stream',
+      filePath,
+    };
+  }
+
   function buildNoteDetail(itemId) {
     const row = db.prepare("SELECT * FROM items WHERE id = ? AND type = 'note' AND deleted_at IS NULL").get(itemId);
     if (!row) throw new ServerApiError('NOT_FOUND', '未找到这条笔记', false, 404);
@@ -1055,7 +1135,7 @@ export function createWorkspaceService({ dataDir }) {
         ...summary,
         bodyMd: noteRow?.body_md ?? '',
         version: row.version,
-        attachments: [],
+        attachments: listItemAttachments(itemId),
       },
       version: row.version,
     };
@@ -2570,6 +2650,310 @@ export function createWorkspaceService({ dataDir }) {
       return { ok: true };
     },
 
+    backupDrill(req = {}) {
+      const backupId = path.basename(String(req.backupId ?? '').trim());
+      const masterPassword = String(req.masterPassword ?? '');
+      if (!backupId || !backupId.endsWith('.db')) {
+        throw new ServerApiError('VALIDATION', '请选择有效的备份文件', false);
+      }
+      if (!masterPassword) {
+        throw new ServerApiError('VALIDATION', '请输入主密码以验证备份', false);
+      }
+      const targetDir = loadSettings().backupDir || backupDir;
+      const fullPath = path.join(targetDir, backupId);
+      if (!fs.existsSync(fullPath)) {
+        throw new ServerApiError('NOT_FOUND', '未找到指定的备份文件', false, 404);
+      }
+
+      const stat = fs.statSync(fullPath);
+      const warnings = [];
+      let checkDb;
+      try {
+        checkDb = new DatabaseSync(fullPath, { readOnly: true });
+        const integrity = checkDb.prepare('PRAGMA integrity_check;').get();
+        const integrityVal = integrity ? Object.values(integrity)[0] : 'error';
+        if (integrityVal !== 'ok') {
+          throw new ServerApiError('BACKUP_CORRUPT', `备份文件完整性校验失败：${integrityVal}`, false);
+        }
+
+        const envRow = checkDb.prepare("SELECT value_json FROM kv_store WHERE key = 'vault_envelope'").get();
+        let vaultPresent = false;
+        if (envRow?.value_json) {
+          vaultPresent = true;
+          const envelope = JSON.parse(envRow.value_json);
+          try {
+            const dek = unwrapVaultEnvelope(masterPassword, envelope);
+            dek.fill(0);
+          } catch {
+            throw new ServerApiError('VAULT_INVALID_PASSWORD', '主密码不正确，无法解密该备份', false, 401);
+          }
+        } else {
+          warnings.push('该备份中尚未初始化保险库主密钥');
+        }
+
+        const countOf = (sql) => {
+          try {
+            return Number(checkDb.prepare(sql).get()?.c ?? 0);
+          } catch {
+            return 0;
+          }
+        };
+
+        const counts = {
+          notes: countOf("SELECT COUNT(*) AS c FROM items WHERE type = 'note' AND deleted_at IS NULL"),
+          software: countOf("SELECT COUNT(*) AS c FROM items WHERE type = 'software' AND deleted_at IS NULL"),
+          credentials: countOf("SELECT COUNT(*) AS c FROM items WHERE type = 'credential' AND deleted_at IS NULL"),
+          attachments: countOf('SELECT COUNT(*) AS c FROM attachments'),
+          versions: countOf('SELECT COUNT(*) AS c FROM note_versions'),
+          tags: countOf('SELECT COUNT(*) AS c FROM tags'),
+          folders: countOf('SELECT COUNT(*) AS c FROM folders'),
+        };
+
+        return {
+          ok: true,
+          counts,
+          attachmentsVerified: true,
+          vaultPresent,
+          totalBytes: stat.size,
+          warnings,
+        };
+      } catch (err) {
+        if (err instanceof ServerApiError) throw err;
+        throw new ServerApiError('BACKUP_CORRUPT', '备份文件损坏或无法读取', false);
+      } finally {
+        try {
+          checkDb?.close();
+        } catch {
+          // ignore
+        }
+      }
+    },
+
+    backupRestore(req = {}) {
+      // First verify SQLite integrity & master password against the backup file
+      handlers.backupDrill(req);
+      const backupId = path.basename(String(req.backupId ?? '').trim());
+      const targetDir = loadSettings().backupDir || backupDir;
+      const fullPath = path.join(targetDir, backupId);
+
+      // Take a pre-restore safety snapshot of the live database
+      try {
+        fs.mkdirSync(targetDir, { recursive: true });
+        const stamp = new Date().toISOString().replace(/[:.]/g, '-');
+        const safetyPath = path.join(targetDir, `workspace-pre-restore-${stamp}.db`);
+        db.exec(`VACUUM INTO '${safetyPath.replace(/'/g, "''")}'`);
+      } catch {
+        // best-effort safety snapshot
+      }
+
+      lockVaultNow();
+      try {
+        db.close();
+      } catch {
+        // ignore
+      }
+
+      for (const suffix of ['-wal', '-shm']) {
+        const walFile = `${dbPath}${suffix}`;
+        if (fs.existsSync(walFile)) {
+          try {
+            fs.unlinkSync(walFile);
+          } catch {
+            // ignore
+          }
+        }
+      }
+
+      fs.copyFileSync(fullPath, dbPath);
+      const reopened = openWorkspaceDb(dataDir);
+      db = reopened.db;
+      dbPath = reopened.dbPath;
+      return { ok: true };
+    },
+
+    attachmentRemove(req = {}) {
+      const itemId = String(req.itemId ?? '').trim();
+      const attachmentId = String(req.attachmentId ?? '').trim();
+      const row = db
+        .prepare('SELECT id, storage_name FROM attachments WHERE id = ? AND item_id = ?')
+        .get(attachmentId, itemId);
+      if (!row) throw new ServerApiError('NOT_FOUND', '未找到要移除的附件', false, 404);
+      db.prepare('DELETE FROM attachments WHERE id = ?').run(attachmentId);
+      const filePath = path.join(attachmentsDir, path.basename(row.storage_name));
+      if (fs.existsSync(filePath)) {
+        try {
+          fs.unlinkSync(filePath);
+        } catch {
+          // ignore unlink errors
+        }
+      }
+      return { ok: true };
+    },
+
+    noteExportMarkdown(req = {}) {
+      const id = String(req.id ?? '').trim();
+      const includePrivate = Boolean(req.includePrivate);
+      const detail = buildNoteDetail(id).note;
+      if (detail.effectiveSensitivity === 'secret') {
+        throw new ServerApiError('FORBIDDEN', '秘密级条目不允许导出', false, 403);
+      }
+      if (detail.effectiveSensitivity === 'private' && !includePrivate) {
+        throw new ServerApiError('EXPORT_PRIVATE_NOT_AUTHORIZED', '导出私人笔记需要明确勾选授权', false, 403);
+      }
+      const frontmatter = [
+        '---',
+        `title: "${String(detail.title || '').replace(/"/g, '\\"')}"`,
+        `folder: "${String(detail.folderName || '').replace(/"/g, '\\"')}"`,
+        `tags: [${(detail.tagNames || []).map((t) => `"${String(t).replace(/"/g, '\\"')}"`).join(', ')}]`,
+        `updatedAt: "${detail.updatedAt}"`,
+        '---',
+        '',
+      ].join('\n');
+      const content = `${frontmatter}${detail.bodyMd || ''}\n`;
+      const fileName = `${sanitizeFilename(detail.title, 'note')}.md`;
+      return { path: fileName, fileName, content };
+    },
+
+    exportPreview(req = {}) {
+      const scope = req.scope;
+      const includePrivateSet = new Set(Array.isArray(req.includePrivateItemIds) ? req.includePrivateItemIds : []);
+      if (!scope || !['allOrdinary', 'folder', 'items'].includes(scope.kind)) {
+        throw new ServerApiError('VALIDATION', '导出范围无效', false);
+      }
+
+      const noteFolderMap = getFolderMap('note');
+      const swFolderMap = getFolderMap('software');
+      let candidates = [];
+
+      if (scope.kind === 'allOrdinary') {
+        candidates = db
+          .prepare("SELECT * FROM items WHERE type IN ('note', 'software') AND deleted_at IS NULL ORDER BY updated_at DESC")
+          .all();
+      } else if (scope.kind === 'folder') {
+        const fid = String(scope.folderId ?? '').trim();
+        const folderExists = db.prepare('SELECT id FROM folders WHERE id = ?').get(fid);
+        if (!folderExists) throw new ServerApiError('NOT_FOUND', '未找到指定的导出文件夹', false, 404);
+        candidates = db
+          .prepare("SELECT * FROM items WHERE type IN ('note', 'software') AND deleted_at IS NULL AND folder_id = ? ORDER BY updated_at DESC")
+          .all(fid);
+      } else if (scope.kind === 'items') {
+        const ids = Array.isArray(scope.itemIds) ? scope.itemIds.map((x) => String(x).trim()).filter(Boolean) : [];
+        if (ids.length === 0) throw new ServerApiError('VALIDATION', '请至少选择一个条目', false);
+        const placeholders = ids.map(() => '?').join(',');
+        candidates = db
+          .prepare(`SELECT * FROM items WHERE id IN (${placeholders}) AND type IN ('note', 'software') AND deleted_at IS NULL`)
+          .all(...ids);
+      }
+
+      const selectedIds = [];
+      let excludedPrivateCount = 0;
+      let attachmentsCount = 0;
+      let totalBytes = 0;
+
+      for (const r of candidates) {
+        const folderMap = r.type === 'note' ? noteFolderMap : swFolderMap;
+        const summary = mapItemSummary(r, folderMap);
+        if (summary.effectiveSensitivity === 'secret') continue;
+        if (summary.effectiveSensitivity === 'private' && !includePrivateSet.has(r.id)) {
+          excludedPrivateCount += 1;
+          continue;
+        }
+        selectedIds.push({ id: r.id, type: r.type });
+        if (r.type === 'note') {
+          const nr = db.prepare('SELECT body_md FROM notes WHERE item_id = ?').get(r.id);
+          totalBytes += Buffer.byteLength(nr?.body_md ?? '', 'utf8') + Buffer.byteLength(summary.title, 'utf8');
+          const atts = listItemAttachments(r.id);
+          attachmentsCount += atts.length;
+          for (const a of atts) totalBytes += a.size;
+        } else {
+          const sw = db.prepare('SELECT * FROM software WHERE item_id = ?').get(r.id);
+          totalBytes += Buffer.byteLength(JSON.stringify(sw || {}), 'utf8');
+        }
+      }
+
+      const planId = randomId('exp');
+      const expiresAt = new Date(Date.now() + 15 * 60_000).toISOString();
+      exportPlans.set(planId, {
+        planId,
+        expiresAt: Date.now() + 15 * 60_000,
+        items: selectedIds,
+        attachmentsCount,
+      });
+
+      // Prune expired plans
+      const nowMs = Date.now();
+      for (const [k, v] of exportPlans.entries()) {
+        if (v.expiresAt < nowMs) exportPlans.delete(k);
+      }
+
+      return {
+        planId,
+        expiresAt,
+        itemsCount: selectedIds.length,
+        attachmentsCount,
+        totalBytes,
+        excludedPrivateCount,
+      };
+    },
+
+    exportRun(req = {}) {
+      const planId = String(req.planId ?? '').trim();
+      const plan = exportPlans.get(planId);
+      if (!plan) {
+        throw new ServerApiError('EXPORT_PLAN_NOT_FOUND', '导出预览计划不存在或已失效，请重新预览', false, 404);
+      }
+      if (plan.expiresAt < Date.now()) {
+        exportPlans.delete(planId);
+        throw new ServerApiError('EXPORT_PLAN_STALE', '导出预览已过期，请重新预览', false, 409);
+      }
+      exportPlans.delete(planId);
+
+      const exportedNotes = [];
+      const exportedSoftware = [];
+      for (const entry of plan.items) {
+        try {
+          if (entry.type === 'note') {
+            exportedNotes.push(buildNoteDetail(entry.id).note);
+          } else if (entry.type === 'software') {
+            exportedSoftware.push(buildSoftwareDetail(entry.id).software);
+          }
+        } catch {
+          // skip items deleted after preview
+        }
+      }
+
+      const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
+      if (exportedNotes.length === 1 && exportedSoftware.length === 0) {
+        const note = exportedNotes[0];
+        const fileName = `${sanitizeFilename(note.title, 'note')}.md`;
+        const content = `# ${note.title}\n\n${note.bodyMd || ''}\n`;
+        return {
+          path: fileName,
+          fileName,
+          mimeType: 'text/markdown; charset=utf-8',
+          content,
+          itemsCount: 1,
+          attachmentsCount: note.attachments?.length ?? 0,
+        };
+      }
+
+      const fileName = `personal-workspace-export-${stamp}.json`;
+      const bundle = {
+        exportedAt: nowIso(),
+        schemaVersion: 2,
+        notes: exportedNotes,
+        software: exportedSoftware,
+      };
+      return {
+        path: fileName,
+        fileName,
+        mimeType: 'application/json; charset=utf-8',
+        content: JSON.stringify(bundle, null, 2),
+        itemsCount: exportedNotes.length + exportedSoftware.length,
+        attachmentsCount: plan.attachmentsCount,
+      };
+    },
+
     agentList() {
       return { agents: [] };
     },
@@ -2585,6 +2969,8 @@ export function createWorkspaceService({ dataDir }) {
     handlers,
     runAiChatStream,
     executeAiWorkspaceTool,
+    saveAttachmentBuffer,
+    getAttachmentFile,
     shutdown() {
       lockVaultNow();
       try {

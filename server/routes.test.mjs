@@ -339,9 +339,79 @@ test('AI workspace lookup tools enforce privacy boundary and stream multi-round 
       searxServer.close();
     }
 
+    // Attachment upload, read, and remove lifecycle
+    const attUpload = svc.saveAttachmentBuffer({
+      itemId: normalNote.note.id,
+      name: 'diagram.png',
+      contentType: 'image/png',
+      buffer: Buffer.from('fake-png-binary-content'),
+    });
+    assert.equal(attUpload.attachment.name, 'diagram.png');
+    assert.equal(svc.handlers.noteGet({ id: normalNote.note.id }).note.attachments.length, 1);
+    const attFile = svc.getAttachmentFile(attUpload.attachment.id);
+    assert.equal(fs.readFileSync(attFile.filePath, 'utf8'), 'fake-png-binary-content');
+
+    // Single-note Markdown export (ordinary succeeds, private requires consent)
+    const exportedMd = svc.handlers.noteExportMarkdown({ id: normalNote.note.id, includePrivate: false });
+    assert.ok(exportedMd.fileName.endsWith('.md'));
+    assert.ok(exportedMd.content.includes('proxy_buffering'));
+    assert.throws(
+      () => svc.handlers.noteExportMarkdown({ id: privateNote.note.id, includePrivate: false }),
+      /授权/,
+    );
+    const exportedPriv = svc.handlers.noteExportMarkdown({ id: privateNote.note.id, includePrivate: true });
+    assert.ok(exportedPriv.content.includes('私人内容'));
+
+    // Batch export preview & one-shot run
+    const expPreview = svc.handlers.exportPreview({
+      scope: { kind: 'allOrdinary' },
+      includePrivateItemIds: [],
+    });
+    assert.equal(expPreview.itemsCount, 2);
+    assert.equal(expPreview.excludedPrivateCount, 1);
+    assert.equal(expPreview.attachmentsCount, 1);
+    const expRun = svc.handlers.exportRun({ planId: expPreview.planId, targetDir: 'browser' });
+    assert.equal(expRun.itemsCount, 2);
+    assert.ok(expRun.content.includes('Nginx 反向代理踩坑记录'));
+    assert.throws(() => svc.handlers.exportRun({ planId: expPreview.planId, targetDir: 'browser' }), /不存在/);
+
+    // Remove attachment and verify disk cleanup
+    svc.handlers.attachmentRemove({ itemId: normalNote.note.id, attachmentId: attUpload.attachment.id });
+    assert.equal(svc.handlers.noteGet({ id: normalNote.note.id }).note.attachments.length, 0);
+    assert.equal(fs.existsSync(attFile.filePath), false);
+
+    // Online backup drill & live backup restore
+    const createdBackup = svc.handlers.backupNow();
+    assert.throws(
+      () => svc.handlers.backupDrill({ backupId: createdBackup.id, masterPassword: 'Wrong-Password' }),
+      /主密码/,
+    );
+    const drillOk = svc.handlers.backupDrill({
+      backupId: createdBackup.id,
+      masterPassword: 'test-pass-2026',
+    });
+    assert.equal(drillOk.ok, true);
+    assert.equal(drillOk.vaultPresent, true);
+    assert.equal(drillOk.counts.notes, 2);
+    assert.equal(drillOk.counts.software, 1);
+
+    // Mutate workspace after backup, then restore and confirm rollback
+    svc.handlers.noteCreate({ title: '恢复后应消失的临时笔记', bodyMd: 'temp' });
+    assert.equal(svc.handlers.itemList({ type: 'note' }).items.length, 3);
+    const restored = svc.handlers.backupRestore({
+      backupId: createdBackup.id,
+      masterPassword: 'test-pass-2026',
+    });
+    assert.equal(restored.ok, true);
+    assert.equal(svc.handlers.itemList({ type: 'note' }).items.length, 2);
+
     svc.shutdown();
   } finally {
     upstream.close();
-    fs.rmSync(dataDir, { recursive: true, force: true });
+    try {
+      fs.rmSync(dataDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
+    } catch {
+      // ignore transient Windows temp cleanup lock
+    }
   }
 });

@@ -593,6 +593,7 @@ export function NoteEditor({ id }: { id: string }) {
           name: file.name,
           size: file.size,
           contentType: file.type || undefined,
+          file,
         });
         setAttachments((prev) => [...prev, result.attachment]);
         addToast({ kind: 'success', message: t('attachment.added', { name: file.name }) });
