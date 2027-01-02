@@ -107,14 +107,18 @@ describe('AiSettingsSection (multi-provider + model fetch)', () => {
     expect(screen.getByTestId('ai-key-status').textContent).toBe(t('settings.ai.apiKeySetRedacted'));
   });
 
-  it('adds a new provider via preset, fetches models, picks a default model, and saves without persisting the key', async () => {
+  it('adds a new provider via preset without prefilling a default model, fetches models, and saves without persisting the key', async () => {
     const { client } = renderSection();
     await screen.findByTestId('ai-add-provider');
     fireEvent.click(screen.getByTestId('ai-add-provider'));
 
-    // Pick DeepSeek preset
+    // Adding a provider must NOT prefill any default model
+    expect((screen.getByTestId('ai-model') as HTMLInputElement).value).toBe('');
+
+    // Pick DeepSeek preset (still no default model prefilled)
     fireEvent.click(screen.getByRole('button', { name: t('settings.ai.preset.deepseek') }));
     expect((screen.getByTestId('ai-base-url') as HTMLInputElement).value).toBe('https://api.deepseek.com/v1');
+    expect((screen.getByTestId('ai-model') as HTMLInputElement).value).toBe('');
 
     // Enter API Key and fetch model list
     fireEvent.change(screen.getByTestId('ai-api-key'), { target: { value: 'sk-secret-deepseek-9999' } });
@@ -128,10 +132,13 @@ describe('AiSettingsSection (multi-provider + model fetch)', () => {
       }),
     );
     expect(await screen.findByTestId('ai-fetched-models')).toBeInTheDocument();
+    // Fetching models does not auto-fill a default model either
+    expect((screen.getByTestId('ai-model') as HTMLInputElement).value).toBe('');
 
-    // Select deepseek-reasoner as default
+    // Select deepseek-reasoner as default (second row in fetched models)
     const setDefaultButtons = screen.getAllByRole('button', { name: t('settings.ai.modelSetDefault') });
-    fireEvent.click(setDefaultButtons[0]);
+    expect(setDefaultButtons).toHaveLength(2);
+    fireEvent.click(setDefaultButtons[1]);
     expect((screen.getByTestId('ai-model') as HTMLInputElement).value).toBe('deepseek-reasoner');
 
     // Save provider
@@ -143,6 +150,7 @@ describe('AiSettingsSection (multi-provider + model fetch)', () => {
         providerName: 'DeepSeek',
         baseUrl: 'https://api.deepseek.com/v1',
         model: 'deepseek-reasoner',
+        models: ['deepseek-reasoner'],
         apiKey: 'sk-secret-deepseek-9999',
         setActive: true,
       }),

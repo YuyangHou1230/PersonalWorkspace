@@ -40,7 +40,6 @@ interface ProviderPreset {
   labelKey: string;
   providerName: string;
   baseUrl: string;
-  defaultModel: string;
 }
 
 const PROVIDER_PRESETS: ProviderPreset[] = [
@@ -49,56 +48,48 @@ const PROVIDER_PRESETS: ProviderPreset[] = [
     labelKey: 'settings.ai.preset.openai',
     providerName: 'OpenAI',
     baseUrl: 'https://api.openai.com/v1',
-    defaultModel: 'gpt-4o-mini',
   },
   {
     id: 'deepseek',
     labelKey: 'settings.ai.preset.deepseek',
     providerName: 'DeepSeek',
     baseUrl: 'https://api.deepseek.com/v1',
-    defaultModel: 'deepseek-chat',
   },
   {
     id: 'openrouter',
     labelKey: 'settings.ai.preset.openrouter',
     providerName: 'OpenRouter',
     baseUrl: 'https://openrouter.ai/api/v1',
-    defaultModel: 'openai/gpt-4o-mini',
   },
   {
     id: 'siliconflow',
     labelKey: 'settings.ai.preset.siliconflow',
     providerName: '硅基流动',
     baseUrl: 'https://api.siliconflow.cn/v1',
-    defaultModel: 'deepseek-ai/DeepSeek-V3',
   },
   {
     id: 'dashscope',
     labelKey: 'settings.ai.preset.dashscope',
     providerName: '通义千问',
     baseUrl: 'https://dashscope.aliyuncs.com/compatible-mode/v1',
-    defaultModel: 'qwen-plus',
   },
   {
     id: 'zhipu',
     labelKey: 'settings.ai.preset.zhipu',
     providerName: '智谱 GLM',
     baseUrl: 'https://open.bigmodel.cn/api/paas/v4',
-    defaultModel: 'glm-4-plus',
   },
   {
     id: 'ollama',
     labelKey: 'settings.ai.preset.ollama',
     providerName: 'Ollama',
     baseUrl: 'http://localhost:11434/v1',
-    defaultModel: 'qwen2.5:14b',
   },
   {
     id: 'custom',
     labelKey: 'settings.ai.preset.custom',
     providerName: '',
     baseUrl: '',
-    defaultModel: '',
   },
 ];
 
@@ -575,8 +566,8 @@ function ProviderEditorDialog({ open, provider, offline, onOpenChange, onSaved }
         setPreset(first.id);
         setProviderName(first.providerName);
         setBaseUrl(first.baseUrl);
-        setModel(first.defaultModel);
-        setSelectedModels(first.defaultModel ? [first.defaultModel] : []);
+        setModel('');
+        setSelectedModels([]);
         setApiKey('');
         setClearKeyFlag(false);
         setSetAsActive(true);
@@ -610,9 +601,12 @@ function ProviderEditorDialog({ open, provider, offline, onOpenChange, onSaved }
     if (item.id !== 'custom') {
       setProviderName(item.providerName);
       setBaseUrl(item.baseUrl);
-      setModel(item.defaultModel);
-      setSelectedModels(item.defaultModel ? [item.defaultModel] : []);
+    } else {
+      setProviderName('');
+      setBaseUrl('');
     }
+    setModel('');
+    setSelectedModels([]);
     setFetchedModels(null);
     setFetchInfo(null);
     setError(null);
@@ -622,7 +616,7 @@ function ProviderEditorDialog({ open, provider, offline, onOpenChange, onSaved }
     setSelectedModels((prev) => {
       if (prev.includes(modelId)) {
         const next = prev.filter((item) => item !== modelId);
-        if (model === modelId && next.length > 0) setModel(next[0]);
+        if (model === modelId) setModel(next[0] ?? '');
         return next;
       }
       if (!model.trim()) setModel(modelId);
@@ -661,10 +655,6 @@ function ProviderEditorDialog({ open, provider, offline, onOpenChange, onSaved }
         setFetchInfo(t('settings.ai.fetchModelsEmpty'));
       } else {
         setFetchInfo(t('settings.ai.fetchModelsSuccess', { count: res.models.length }));
-        if (!model.trim()) {
-          setModel(res.models[0]);
-          setSelectedModels((prev) => (prev.length > 0 ? prev : [res.models[0]]));
-        }
       }
     } catch (raw) {
       setError(redactSecret(describeAiSaveError(raw, enteredKey), enteredKey));
@@ -945,16 +935,14 @@ function ProviderEditorDialog({ open, provider, offline, onOpenChange, onSaved }
                   >
                     {m}
                   </button>
-                  {selectedModels.length > 1 ? (
-                    <button
-                      type="button"
-                      aria-label={t('common.remove')}
-                      style={{ border: 'none', background: 'transparent', padding: 0, display: 'inline-flex', color: 'inherit', opacity: 0.7 }}
-                      onClick={() => toggleModel(m)}
-                    >
-                      <X size={11} aria-hidden="true" />
-                    </button>
-                  ) : null}
+                  <button
+                    type="button"
+                    aria-label={t('common.remove')}
+                    style={{ border: 'none', background: 'transparent', padding: 0, display: 'inline-flex', color: 'inherit', opacity: 0.7 }}
+                    onClick={() => toggleModel(m)}
+                  >
+                    <X size={11} aria-hidden="true" />
+                  </button>
                 </span>
               ))}
             </div>
